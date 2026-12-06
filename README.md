@@ -1,4 +1,10 @@
 # pix68k
+
+> **このリポジトリ (x68k-xvi/pix68k) の `windows-release` ブランチは、非公式の Windows 版です。**
+> この Windows 版の問題や不具合は、オリジナルの作者 (j3tm0t0 さん) ではなく、[こちらの Issues](https://github.com/x68k-xvi/pix68k/issues) に連絡してください。upstream の作者には問い合わせないでください。
+> (upstream 本体にも起きる問題かどうかは、こちらで切り分けて、必要なら upstream に報告します。)
+> Windows 版は [Releases](https://github.com/x68k-xvi/pix68k/releases) にあります。upstream は [j3tm0t0/pix68k](https://github.com/j3tm0t0/pix68k) です。
+
 Bare Metal X68000 emulator for Raspberry Pi
 
 pix68k emulates the Sharp X68000 on Raspberry Pi 2 / 3 / 4 / 5 without an OS
