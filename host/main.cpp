@@ -863,14 +863,41 @@ bool loadFile(const char* path, uint8_t* buf, size_t size) {
     return n == size && extra == EOF;
 }
 
+// [PR5-largefile] ここから: PR #5 の大きなファイルの直し (windrv の試験のため一時的に入れた)
+// ファイルの大きさ (失敗は -1)。Windows は long が 32 ビットで ftell が 2GB を超えられないので、64 ビットの版を使う。
+// 終わると先頭に戻す
+static int64_t fileSize64(FILE* f) {
+#ifdef _WIN32
+    if (_fseeki64(f, 0, SEEK_END) != 0) return -1;
+    const int64_t n = _ftelli64(f);
+    if (_fseeki64(f, 0, SEEK_SET) != 0) return -1;
+#else
+    if (fseeko(f, 0, SEEK_END) != 0) return -1;
+    const int64_t n = (int64_t)ftello(f);
+    if (fseeko(f, 0, SEEK_SET) != 0) return -1;
+#endif
+    return n < 0 || (uint64_t)n > (uint64_t)SIZE_MAX ? -1 : n;
+}
+
+// size バイトを読む。1 回の fread は 1GB まで (大きな 1 回の読み書きを C ランタイムに任せない)
+static constexpr size_t kIoChunk = (size_t)1 << 30;
+static bool readAll(FILE* f, uint8_t* buf, size_t size) {
+    for (size_t done = 0; done < size;) {
+        const size_t want = size - done < kIoChunk ? size - done : kIoChunk;
+        const size_t got = fread(buf + done, 1, want, f);
+        if (got != want) return false;
+        done += got;
+    }
+    return true;
+}
+// [PR5-largefile] ここまで
+
 uint8_t* loadWhole(const char* path, size_t& size) {
     FILE* f = fopen(path, "rb");
     if (!f) return nullptr;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    const int64_t n = fileSize64(f); // [PR5-largefile]
     uint8_t* buf = n > 0 ? (uint8_t*)malloc((size_t)n) : nullptr;
-    if (buf && fread(buf, 1, (size_t)n, f) != (size_t)n) {
+    if (buf && !readAll(f, buf, (size_t)n)) { // [PR5-largefile]
         free(buf);
         buf = nullptr;
     }
@@ -885,13 +912,11 @@ uint8_t* loadRom(const char* path, size_t& size, bool (*sizeOk)(uint64_t)) {
     size = 0;
     FILE* f = fopen(path, "rb");
     if (!f) return nullptr;
-    fseek(f, 0, SEEK_END);
-    const long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    const int64_t n = fileSize64(f); // [PR5-largefile]
     uint8_t* buf = nullptr;
     if (n > 0 && sizeOk((uint64_t)n)) {
         buf = new uint8_t[(size_t)n];
-        if (fread(buf, 1, (size_t)n, f) != (size_t)n) {
+        if (!readAll(f, buf, (size_t)n)) { // [PR5-largefile]
             delete[] buf;
             buf = nullptr;
         }
