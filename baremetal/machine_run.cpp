@@ -5579,7 +5579,8 @@ void CKernel::ServicePadOffer() {
     bool unknown[2], watch = false;
     for (int s = 0; s < 2; s++) {
         CUSBGamePadDevice* pad = m_pGamePad[s];
-        unknown[s] = pad != nullptr && m_PadMap[s] == nullptr && !m_PadKnown[s] && m_PadLayout[s] == nullptr;
+        unknown[s] = pad != nullptr && m_PadMap[s] == nullptr && !m_PadKnown[s] && m_PadLayout[s] == nullptr &&
+                     !m_PadCyberUsb[s];
         watch = watch || (unknown[s] && m_PadOffer.wants(s, (uint32_t)m_PadAttachTicks[s] | 1u));
     }
     const u64 ticks = CTimer::GetClockTicks64();

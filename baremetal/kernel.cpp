@@ -1584,6 +1584,7 @@ void CKernel::UpdateUsbDevices() {
         // 任天堂 (Switch の Pro コントローラ) と、pix68k の表にある Switch 互換のゲームパッド: 上が X、左が Y
         m_PadNintendo[slot] = (vid == 0x057e && m_PadKnown[slot]) || platform::findPadLayout((uint16_t)vid, (uint16_t)pid) != nullptr;
         // 状態の通知 (USB の割り込み) が読むので、登録する前に決める
+        m_PadCyberUsb[slot] = platform::isCyberStickUsb((uint16_t)vid, (uint16_t)pid);
         const platform::PadMap* saved = m_PadMaps.find((uint16_t)vid, (uint16_t)pid, pad->GetInterfaceNumber());
         const platform::PadLayout* builtin = platform::findPadLayout((uint16_t)vid, (uint16_t)pid);
         const platform::PadMapping mapping = platform::choosePadMapping(saved, m_PadKnown[slot], builtin);
@@ -1609,6 +1610,7 @@ void CKernel::UpdateUsbDevices() {
                        mapping == platform::PadMapping::SAVED     ? ", layout from pads.txt"
                        : mapping == platform::PadMapping::CIRCLE  ? ""
                        : mapping == platform::PadMapping::BUILTIN ? ", layout "
+                       : m_PadCyberUsb[slot]                      ? ", layout Cyber Stick"
                                                                   : ", unknown layout",
                        m_PadLayout[slot] ? m_PadLayout[slot]->name : "");
     }
@@ -1811,7 +1813,9 @@ void CKernel::HandlePadState(int slot, unsigned index, const TGamePadState* stat
     k->m_PadRawValid[slot] = true;
     // サイバースティックに使えるゲームパッドか (joy1= / joy2= が cyber で、Circle が配置を知っていて、pads.txt の割り当てが
     // ない)。レポートのたびに決める: 設定メニューを開いている間につないだゲームパッドも、閉じたときに見直せるように
-    k->m_CyberEligible[slot] = k->m_Settings.joy[slot] && k->m_PadKnown[slot] && map == nullptr;
+    // USB のサイバースティックは、Circle が配置を知らないが、使える
+    const bool cyberUsb = k->m_PadCyberUsb[slot] && map == nullptr;
+    k->m_CyberEligible[slot] = k->m_Settings.joy[slot] && (k->m_PadKnown[slot] || cyberUsb) && map == nullptr;
     // タッチパッドを押し込むと、スロットルを中央に戻す (Circle の GamePadButtonTouchpad。DualShock 4)。押し込んだ瞬間だけ
     // 見る: 設定メニューやミキサーを開いている間や、入力を捨てている間に押し込んだまま戻ってきても、中央に戻さない
     {
@@ -1825,10 +1829,12 @@ void CKernel::HandlePadState(int slot, unsigned index, const TGamePadState* stat
         // pads.txt にあるゲームパッド: ボタン、ハット、軸の生の値から、割り当てたものだけを拾う
         in = platform::applyPadMap(*map, raw, hat0);
     } else {
-        in.known = k->m_PadKnown[slot] || layout != nullptr;
+        in.known = k->m_PadKnown[slot] || layout != nullptr || cyberUsb;
         in.sony = k->m_PadSony[slot]; // ○ が決定 (トリガ A)、× が戻る (トリガ B)
-        in.buttons = platform::padButtonsByPosition(
-            layout != nullptr ? platform::remapPadButtons(*layout, state->buttons) : state->buttons, k->m_PadNintendo[slot]);
+        in.buttons = cyberUsb ? platform::cyberStickUsbJoystickButtons(state->buttons)
+                              : platform::padButtonsByPosition(
+                                    layout != nullptr ? platform::remapPadButtons(*layout, state->buttons) : state->buttons,
+                                    k->m_PadNintendo[slot]);
         in.nhats = state->nhats;
         in.hat = hat0;
         in.naxes = state->naxes;
@@ -1912,16 +1918,23 @@ void CKernel::UpdateCyberStick(int slot, bool learn) {
     const int n = raw.naxes < 6 ? raw.naxes : 6;
     for (int a = 0; a < n; a++) axes[a] = {raw.axes[a].value, raw.axes[a].minimum, raw.axes[a].maximum};
     // スロットルに使うスティックは、覚えさせない (倒した位置を保つ使い方をする)
-    const unsigned flags = __atomic_load_n(&m_CyberFlags, __ATOMIC_RELAXED);
+    // USB のサイバースティックは、軸が X、Y、Z、Rz の順。X、Y がスティック、Rz がスロットル (cyber_swap= にはよらない)
+    const bool cyberUsb = m_PadCyberUsb[slot];
+    unsigned flags = __atomic_load_n(&m_CyberFlags, __ATOMIC_RELAXED);
+    if (cyberUsb) flags |= platform::CYBER_SWAP;
     if (learn) m_CyberCenter[slot].apply(axes, n, platform::cyberAimSticks(flags));
     else m_CyberCenter[slot].assign(axes, n);
     uint16_t turbo = 0;
     bool busy = false;
-    platform::InputSink::AnalogStick st = platform::cyberStickFromPad(platform::padButtonsByPosition(raw.buttons, m_PadNintendo[slot]), n, axes, m_CyberTouch[slot].value(), flags, &turbo, &busy);
+    const unsigned buttons = cyberUsb ? platform::cyberStickUsbAnalogButtons(raw.buttons)
+                                      : platform::padButtonsByPosition(raw.buttons, m_PadNintendo[slot]);
+    platform::InputSink::AnalogStick st =
+        platform::cyberStickFromPad(buttons, n, axes, m_CyberTouch[slot].value(), flags, &turbo, &busy);
     // 連射のボタンも、押している間は押したものとして抑えの判定に入れる
     const uint16_t plain = st.buttons;
     st.buttons |= turbo;
-    st = m_CyberHold[slot].update(false, st, m_CyberTouch[slot].value(), busy);
+    // USB のサイバースティックのスロットルは止めた位置に残るので、「離した」の判定に入れない
+    st = m_CyberHold[slot].update(false, st, cyberUsb ? st.ch[2] : m_CyberTouch[slot].value(), !cyberUsb && busy);
     if (m_CyberHold[slot].held()) turbo = 0; // 抑えている間
     else st.buttons = plain;
     m_pEmulator->setAnalogStick(slot, st, turbo);
@@ -2004,6 +2017,7 @@ void CKernel::BtPadHandler(void* context, int link, const platform::Ds4State* st
         k->m_PadIndex[slot] = 0;
         k->m_PadKnown[slot] = true;
         k->m_PadSony[slot] = true; // DualShock 4 か DualSense
+        k->m_PadCyberUsb[slot] = false;
         k->m_PadNintendo[slot] = false;
         k->m_PadMap[slot] = nullptr;
         k->m_PadLayout[slot] = nullptr;

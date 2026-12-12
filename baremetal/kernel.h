@@ -842,6 +842,7 @@ private:
     bool m_PadKnown[2] = {false, false}; // Circle が配置を知っているゲームパッドか
     bool m_PadNintendo[2] = {false, false}; // 任天堂の並び (上が X、左が Y)。platform::padButtonsByPosition()
     bool m_PadSony[2] = {false, false};  // ソニーのゲームパッド (VID 054C か、Bluetooth の DualShock 4)。○ が決定、× が戻る
+    bool m_PadCyberUsb[2] = {false, false}; // USB のサイバースティック (platform::isCyberStickUsb())。pads.txt の行があれば、そちらを使う
     const platform::PadLayout* m_PadLayout[2] = {nullptr, nullptr}; // VID:PID で並びの分かるゲームパッド (platform::findPadLayout())
     platform::PadMapTable m_PadMaps;     // pads.txt (LoadPadMaps()。USB のゲームパッドを探す前に読む。そのあと変えるのは SavePadMap() だけ)
     const platform::PadMap* m_PadMap[2] = {nullptr, nullptr}; // pads.txt にあるゲームパッド (ほかの並びより優先する)
