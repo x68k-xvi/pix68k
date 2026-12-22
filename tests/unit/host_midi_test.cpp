@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <algorithm>
 #include <chrono>
 #include <mutex>
 #include <thread>
@@ -124,6 +125,16 @@ void testSysexTooLarge() {
     CHECK_EQ(o.failed(), 1u);
     feed(o, {0xf0, 0x01, 0xf7}); // 次のものは送る
     CHECK_EQ(log.count(), 1u);
+    // 上限は $F0 と $F7 を含めて 65536 バイト: データが 65534 バイトなら送り、65535 バイトなら捨てる
+    for (int extra = 0; extra < 2; extra++) {
+        o.midiByte(0xf0);
+        for (int i = 0; i < 65534 + extra; i++) o.midiByte(0x10);
+        o.midiByte(0xf7);
+    }
+    CHECK_EQ(log.count(), 2u);
+    CHECK_EQ(o.failed(), 2u);
+    std::lock_guard<std::mutex> g(log.m);
+    CHECK_EQ(log.shorts.back().size(), (size_t)65536);
 }
 
 void testLongFails() {
@@ -161,11 +172,103 @@ void testThread() {
     CHECK_EQ(order, true);
 }
 
+// システムエクスクルーシブを送り終えないデバイス (止まったドライバ): 消すときは待つのをやめさせ (abort())、すぐに終わり、
+// 止めるバイトは送る。ここで見るのは HostMidiOut の閉じ方で、OS ごとの longMsg() が aborting() を見て戻るか
+// (WinMM、CoreMIDI の待つループ、ALSA のノンブロッキングの送り直し) は、本物のデバイスがないので試せない
+struct StuckPort : FakePort {
+    explicit StuckPort(Log* l) : FakePort(l) {}
+    bool longMsg(const uint8_t*, size_t) override {
+        const auto t0 = std::chrono::steady_clock::now();
+        while (!aborting() && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(30))
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return false;
+    }
+};
+
+void testStuckSysex() {
+    Log log;
+    const auto t0 = std::chrono::steady_clock::now();
+    {
+        HostMidiOut o(new StuckPort(&log), x68k::MidiOut::GENERAL);
+        feed(o, {0x90, 0x3c, 0x40});            // ノートオン
+        feed(o, {0xf0, 0x41, 0x10, 0x42, 0xf7}); // 送り終えないシステムエクスクルーシブ
+        const auto t1 = std::chrono::steady_clock::now();
+        while (log.count() < 1 && std::chrono::steady_clock::now() - t1 < std::chrono::seconds(5))
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(20)); // longMsg() で待ち始める
+    }
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    CHECK_EQ(ms < 2000, true);
+    std::lock_guard<std::mutex> g(log.m);
+    CHECK_EQ(log.shorts.size(), (size_t)1 + 32); // ノートオンと、止めるバイト (16 のチャネルに 2 つずつ)
+    if (!log.shorts.empty()) CHECK_EQ(log.shorts.back() == Msg({0xbf, 123, 0}), true);
+}
+
+// ALSA の送り直しの判断 (alsaSendNext())。ALSA なしでも試せる。EAGAIN の値は ALSA と同じでなくてよい
+void testAlsaSendNext() {
+    const int EAG = -11, OTHER = -32;
+    CHECK_EQ((int)alsaSendNext(0, EAG, false, 0, 1000), (int)AlsaSend::DONE);
+    CHECK_EQ((int)alsaSendNext(5, EAG, true, 0, 1000), (int)AlsaSend::DONE);      // 閉じる前でも、送れたら送れた
+    CHECK_EQ((int)alsaSendNext(EAG, EAG, false, 0, 1000), (int)AlsaSend::RETRY);   // 詰まっていれば送り直す
+    CHECK_EQ((int)alsaSendNext(EAG, EAG, false, 999, 1000), (int)AlsaSend::RETRY);
+    CHECK_EQ((int)alsaSendNext(EAG, EAG, false, 1000, 1000), (int)AlsaSend::GIVE_UP); // 1 秒まで
+    CHECK_EQ((int)alsaSendNext(EAG, EAG, true, 0, 1000), (int)AlsaSend::GIVE_UP);   // abort() のあとは 1 回だけ
+    CHECK_EQ((int)alsaSendNext(OTHER, EAG, false, 0, 1000), (int)AlsaSend::GIVE_UP); // ほかのエラーは送り直さない
+
+    // 送り直しのループ (alsaSendWithRetry())。results の順に送った結果を返す偽物で、送った回数と待った回数を数える
+    struct Fake {
+        std::vector<int> results;
+        size_t sent = 0;
+        int waits = 0, now = 0;
+        bool aborting = false;
+        bool run(int limit) {
+            // 送った回数は毎回数える。results を使い切ったら最後の値を返し続ける
+            return alsaSendWithRetry([&] { return results[std::min(sent++, results.size() - 1)]; }, EAG,
+                                     [&] { return aborting; }, [&] { return now; },
+                                     [&] {
+                                         waits++;
+                                         now++; // 1ms 待った
+                                     },
+                                     limit);
+        }
+    };
+    {
+        Fake f; // 詰まって 2 回断られ、3 回目に送れる
+        f.results = {EAG, EAG, 0};
+        CHECK_EQ(f.run(1000), true);
+        CHECK_EQ(f.sent, (size_t)3);
+        CHECK_EQ(f.waits, 2);
+    }
+    {
+        Fake f; // abort() のあとは 1 回だけ
+        f.results = {EAG, 0};
+        f.aborting = true;
+        CHECK_EQ(f.run(1000), false);
+        CHECK_EQ(f.sent, (size_t)1);
+        CHECK_EQ(f.waits, 0);
+    }
+    {
+        Fake f; // ずっと詰まっていれば、上限の時間でやめる
+        f.results = {EAG};
+        CHECK_EQ(f.run(5), false);
+        CHECK_EQ(f.sent, (size_t)6); // 6 回送って 5 回待つ
+        CHECK_EQ(f.waits, 5);
+    }
+    {
+        Fake f; // ほかのエラーは 1 回でやめる
+        f.results = {OTHER, 0};
+        CHECK_EQ(f.run(1000), false);
+        CHECK_EQ(f.sent, (size_t)1);
+    }
+}
+
 // どの OS でも: ない名前のデバイスは開かずに理由を返す。一覧は、使えるビルドなら書ける (デバイスがなくてもよい)
 void testNoDevice() {
+#ifndef PIX68K_HAVE_ALSA // Linux は host/alsa_midi.h で開く
     char err[256] = {};
     CHECK_EQ(openHostMidiPort("no such device name", err, sizeof err) == nullptr, true);
     CHECK_EQ(err[0] != 0, true);
+#endif
     CHECK_EQ(listHostMidiPorts(stdout), hostMidiSupported());
 }
 
@@ -198,6 +301,8 @@ int main() {
     testSysexTooLarge();
     testLongFails();
     testThread();
+    testStuckSysex();
+    testAlsaSendNext();
     testNoDevice();
 #ifdef _WIN32
     testWinMm();

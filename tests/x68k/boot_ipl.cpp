@@ -130,7 +130,6 @@ static int cannotLoad(const char* what, const char* path) {
 static uint8_t* loadWhole(const char* path, size_t& size) {
     FILE* f = fopen(path, "rb");
     if (!f) return nullptr;
-    // [PR5-largefile] PR #5 の直し (windrv の試験のため一時的に入れた)。
     // Windows は long が 32 ビットで ftell が 2GB を超えられないので、64 ビットの版を使う
 #ifdef _WIN32
     _fseeki64(f, 0, SEEK_END);
@@ -497,7 +496,7 @@ int main(int argc, char** argv) {
         }
     }
     if (clockMHz && !config.setClockMHz(clockMHz)) {
-        fprintf(stderr, "%s: --clock %d: not for this CPU (68000: 10, 16, 24; 68060: 50, 75, 100)\n", argv[0], clockMHz);
+        fprintf(stderr, "%s: --clock %d: not for this CPU (68000: 10, 16, 24; 68060: 25 to 196)\n", argv[0], clockMHz);
         return 2;
     }
     static uint8_t ipl[x68k::Machine::IPL_SIZE], cg[x68k::Machine::CG_SIZE];
@@ -521,7 +520,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (busWaitCycles >= 0) config.busWait060 = busWaitCycles; // setCpu() と setClockMHz() が決めた値を書き換える
+    if (busWaitCycles >= 0) config.setBusWait060(busWaitCycles); // setCpu() と setClockMHz() が決めた値を書き換える
     static char rom30Path[1100];
     if (iplPath) {
         snprintf(path, sizeof path, "%s", iplPath);

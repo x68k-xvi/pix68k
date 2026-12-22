@@ -2,6 +2,7 @@
 #include "host_midi.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,7 +23,8 @@
 #endif
 
 namespace {
-// システムエクスクルーシブを溜める上限。これを超えたものは送らずに捨てる (MIDI ボードが送るものは数 KB まで)
+// システムエクスクルーシブを溜める上限 ($F0 と $F7 を含めたバイト数)。これを超えたものは送らずに捨てる (MIDI ボードが
+// 送るものは数 KB まで)
 constexpr size_t kSysexMax = 65536;
 } // namespace
 
@@ -38,15 +40,23 @@ HostMidiOut::HostMidiOut(HostMidiPort* port, Family family, bool threaded)
 }
 
 HostMidiOut::~HostMidiOut() {
-    // 鳴っている音を止める。スレッドがなければここで送る
-    const uint32_t gen = requestSilence();
-    const auto t0 = std::chrono::steady_clock::now();
-    while (!silenced(gen) && std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(300)) {
-        if (!thread_.joinable()) pump(nowUs());
-        else std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    // 鳴っている音を止める。300ms で送り終えられなければ、溜まっていたバイトを捨てて止めるバイトを先に送る (requestSilence()
+    // の期限)。スレッドがなければここで送る
+    const uint32_t gen = requestSilence(nowUs() + 300000);
+    auto waitSilenced = [&](int ms, bool pumpHere) {
+        const auto t0 = std::chrono::steady_clock::now();
+        while (!silenced(gen) && std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(ms)) {
+            if (pumpHere) pump(nowUs());
+            else std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+    waitSilenced(300, !thread_.joinable());
+    // システムエクスクルーシブを送り終えるのを待っていると (ドライバが遅いか止まっているとき、最長で数十秒)、止めるバイトが
+    // 送れず、join() も戻らない。待つのをやめさせてからスレッドを止め、まだなら止めるバイトをこのスレッドで送る
+    port_->abort();
     stop_.store(true, std::memory_order_release);
     if (thread_.joinable()) thread_.join();
+    waitSilenced(300, true);
     delete port_;
 }
 
@@ -119,7 +129,7 @@ void HostMidiOut::put(uint8_t b) {
     }
     if (inSysex_) {
         if (sysexOver_) return;
-        if (sysex_.size() >= kSysexMax) {
+        if (sysex_.size() + 1 >= kSysexMax) { // 終わりの $F7 の分を残す
             sysexOver_ = true;
             return;
         }
@@ -194,7 +204,8 @@ class WinMmPort : public HostMidiPort {
 public:
     explicit WinMmPort(HMIDIOUT h) : h_(h) { timeBeginPeriod(1); } // 送るスレッドの 1ms の眠りを 15ms にしない
     ~WinMmPort() override {
-        midiOutReset(h_);
+        midiOutReset(h_); // 送っていないものを捨て、ドライバが持っている MIDIHDR をすべて返させる
+        reap();
         midiOutClose(h_);
         timeEndPeriod(1);
     }
@@ -204,8 +215,10 @@ public:
         return midiOutShortMsg(h_, v) == MMSYSERR_NOERROR;
     }
     bool longMsg(const uint8_t* data, size_t n) override {
-        // ドライバが持っている間は MIDIHDR とバッファを解放できない。うまくいかなかったときは、ドライバがまだ持って
-        // いるかもしれないので、解放せずに残す (まれ。システムエクスクルーシブ 1 つにつき数十バイトの漏れ)
+        // ドライバが持っている間は MIDIHDR とバッファを解放できない。時間内に送り終えないときや、ドライバから返して
+        // もらえないときは pending_ に残し、あとで (次に送るときか、midiOutReset() で返させたあと) reap() で解放する
+        reap();
+        if (aborting()) return false;
         MIDIHDR* hdr = new MIDIHDR();
         char* buf = new char[n];
         memcpy(buf, data, n);
@@ -218,25 +231,38 @@ public:
         }
         bool ok = midiOutLongMsg(h_, hdr, sizeof *hdr) == MMSYSERR_NOERROR;
         if (!ok) {
-            if (midiOutUnprepareHeader(h_, hdr, sizeof *hdr) == MMSYSERR_NOERROR) {
-                delete[] buf;
-                delete hdr;
-            }
+            if (!release(hdr)) pending_.push_back(hdr);
             return false;
         }
         // 31.25kbps の実機の音源につながるデバイスは、送り終えるまで 1 バイト 320us かかる
         const DWORD limit = 2000 + (DWORD)(n / 2);
         const DWORD t0 = GetTickCount();
-        while (!(hdr->dwFlags & MHDR_DONE) && GetTickCount() - t0 < limit) Sleep(1);
-        if (!(hdr->dwFlags & MHDR_DONE)) return false; // 残す
-        if (midiOutUnprepareHeader(h_, hdr, sizeof *hdr) != MMSYSERR_NOERROR) return false;
-        delete[] buf;
-        delete hdr;
+        while (!(hdr->dwFlags & MHDR_DONE) && GetTickCount() - t0 < limit && !aborting()) Sleep(1);
+        if (!(hdr->dwFlags & MHDR_DONE) || !release(hdr)) {
+            pending_.push_back(hdr); // あとで reap() で解放する
+            return false;
+        }
         return true;
     }
 
 private:
+    // ドライバから返してもらえれば (midiOutUnprepareHeader())、MIDIHDR とバッファを解放して true
+    bool release(MIDIHDR* hdr) {
+        if (midiOutUnprepareHeader(h_, hdr, sizeof *hdr) != MMSYSERR_NOERROR) return false; // まだドライバが持っている
+        delete[] hdr->lpData;
+        delete hdr;
+        return true;
+    }
+    // 残しておいた MIDIHDR のうち、ドライバが返したものを解放する
+    void reap() {
+        size_t k = 0;
+        for (MIDIHDR* hdr : pending_)
+            if (!release(hdr)) pending_[k++] = hdr;
+        pending_.resize(k);
+    }
+
     HMIDIOUT h_;
+    std::vector<MIDIHDR*> pending_; // 送り終えないうちに待つのをやめた MIDIHDR (送るスレッドだけが触る。閉じるときは止めたあと)
 };
 
 // デバイスの名前 (UTF-8)。番号は WinMM のデバイス番号と同じ
@@ -302,37 +328,47 @@ public:
         return p != nullptr && MIDISend(port_, dest_, &list) == noErr;
     }
     bool longMsg(const uint8_t* data, size_t n) override {
-        // 送り終えるまで要求とデータを解放できない。時間内に終わらなければ、中止を頼んで解放せずに残す (まれ)
-        MIDISysexSendRequest* req = new MIDISysexSendRequest();
-        Byte* buf = new Byte[n];
-        memcpy(buf, data, n);
-        req->destination = dest_;
-        req->data = buf;
-        req->bytesToSend = (UInt32)n;
-        req->complete = false;
-        req->completionProc = [](MIDISysexSendRequest*) {};
-        req->completionRefCon = nullptr;
-        if (MIDISendSysex(req) != noErr) {
-            delete[] buf;
-            delete req;
+        // 送り終えるまで要求とデータを解放できない。CoreMIDI は送り終えたとき (中止したときも) に completionProc を呼ぶので、
+        // 終わったことは complete ではなく completionProc で知る (complete を立てたあと completionProc を呼ぶ前に
+        // 解放すると、解放したものに触れる)。時間内に終わらなければ中止を頼み、解放は completionProc に任せる
+        if (aborting()) return false;
+        Job* job = new Job();
+        job->buf.assign(data, data + n);
+        MIDISysexSendRequest& req = job->req;
+        req.destination = dest_;
+        req.data = job->buf.data();
+        req.bytesToSend = (UInt32)n;
+        req.complete = false;
+        req.completionProc = [](MIDISysexSendRequest* r) {
+            Job* j = static_cast<Job*>(r->completionRefCon);
+            if (j->state.exchange(FINISHED) == ABANDONED) delete j; // 待つほうはもういない
+        };
+        req.completionRefCon = job;
+        if (MIDISendSysex(&req) != noErr) {
+            delete job;
             return false;
         }
         const auto limit = std::chrono::milliseconds(2000 + n / 2);
         const auto t0 = std::chrono::steady_clock::now();
-        const volatile Boolean* done = &req->complete;
-        while (!*done && std::chrono::steady_clock::now() - t0 < limit)
+        while (job->state.load() != FINISHED && std::chrono::steady_clock::now() - t0 < limit && !aborting())
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        if (!*done) {
-            req->complete = true; // 中止
-            return false;
+        if (job->state.load() != FINISHED) {
+            req.complete = true; // 中止を頼む (completionProc はこのあと呼ばれる)
+            if (job->state.exchange(ABANDONED) != FINISHED) return false; // completionProc が解放する
         }
-        const bool ok = req->bytesToSend == 0;
-        delete[] buf;
-        delete req;
+        const bool ok = req.bytesToSend == 0;
+        delete job;
         return ok;
     }
 
 private:
+    // 送っているシステムエクスクルーシブ 1 つ。待つほうと completionProc の、あとから終えたほうが解放する
+    enum : int { SENDING, FINISHED, ABANDONED };
+    struct Job {
+        MIDISysexSendRequest req = {};
+        std::vector<Byte> buf;
+        std::atomic<int> state{SENDING};
+    };
     MIDIClientRef client_;
     MIDIPortRef port_;
     MIDIEndpointRef dest_;
@@ -397,53 +433,17 @@ struct AlsaDest {
     int client, port;
 };
 
-class AlsaPort : public HostMidiPort {
-public:
-    AlsaPort(snd_seq_t* seq, int port, snd_midi_event_t* coder) : seq_(seq), port_(port), coder_(coder) {}
-    ~AlsaPort() override {
-        snd_midi_event_free(coder_);
-        snd_seq_close(seq_);
-    }
-    bool shortMsg(const uint8_t* msg, int n) override {
-        snd_seq_event_t ev;
-        snd_seq_ev_clear(&ev);
-        snd_midi_event_reset_encode(coder_);
-        if (snd_midi_event_encode(coder_, msg, n, &ev) != n || ev.type == SND_SEQ_EVENT_NONE) return false;
-        return send(ev);
-    }
-    bool longMsg(const uint8_t* data, size_t n) override {
-        // シーケンサの 1 つのイベントに大きなものは入らないことがあるので、分けて送る (受け側でつながる)
-        constexpr size_t CHUNK = 256;
-        for (size_t at = 0; at < n; at += CHUNK) {
-            snd_seq_event_t ev;
-            snd_seq_ev_clear(&ev);
-            const size_t len = n - at < CHUNK ? n - at : CHUNK;
-            snd_seq_ev_set_sysex(&ev, (unsigned)len, const_cast<uint8_t*>(data + at));
-            if (!send(ev)) return false;
-        }
-        return true;
-    }
-
-private:
-    bool send(snd_seq_event_t& ev) {
-        snd_seq_ev_set_source(&ev, port_);
-        snd_seq_ev_set_subs(&ev);
-        snd_seq_ev_set_direct(&ev);
-        return snd_seq_event_output_direct(seq_, &ev) >= 0;
-    }
-
-    snd_seq_t* seq_;
-    int port_;
-    snd_midi_event_t* coder_;
-};
-
 // ALSA は、開けないときなどに自分でも stderr に書く。理由はこちらで知らせるので、黙らせる
 void quietAlsa(const char*, int, const char*, int, const char*, ...) {}
 
+// 黙らせるのは開く間だけにする (ハンドラはプロセス全体で 1 つなので、SDL の音声出力などの ALSA のエラーは消さない)
 snd_seq_t* openSeq() {
     snd_lib_error_set_handler(quietAlsa);
     snd_seq_t* seq = nullptr;
-    if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_OUTPUT, 0) < 0) return nullptr;
+    // ノンブロッキングで開く (送り先が詰まっても待たない。host/alsa_midi.cpp が送り直しと終わるときの期限を決める)
+    const int r = snd_seq_open(&seq, "default", SND_SEQ_OPEN_OUTPUT, SND_SEQ_NONBLOCK);
+    snd_lib_error_set_handler(nullptr); // 既定のハンドラに戻す
+    if (r < 0) return nullptr;
     snd_seq_set_client_name(seq, "pix68k");
     return seq;
 }
@@ -475,13 +475,13 @@ void listDests(snd_seq_t* seq, std::vector<AlsaDest>& dests, std::vector<std::st
 
 bool hostMidiSupported() { return true; }
 
-HostMidiPort* openHostMidiPort(const char* spec, char* err, size_t errSize) {
+_snd_seq* alsaOpenHostSeq() { return openSeq(); }
+
+// Linux の midi_out=host は、host/alsa_midi.cpp が送る (シーケンサのキューで、そのフレームが鳴る時刻に合わせる)。
+// ここではつなぐ先を選ぶだけ
+bool alsaFindHostDest(snd_seq_t* seq, const char* spec, int* client, int* port, char* name, size_t nameSize, char* err,
+                      size_t errSize) {
     err[0] = 0;
-    snd_seq_t* seq = openSeq();
-    if (!seq) {
-        snprintf(err, errSize, "cannot open the ALSA sequencer");
-        return nullptr;
-    }
     std::vector<AlsaDest> dests;
     std::vector<std::string> names;
     listDests(seq, dests, names);
@@ -490,7 +490,7 @@ HostMidiPort* openHostMidiPort(const char* spec, char* err, size_t errSize) {
         id = findPort(spec, names, err, errSize);
     } else if (dests.empty()) {
         snprintf(err, errSize, "no MIDI output device");
-    } else { // 指定がなければ、Midi Through (どこにもつながっていない口) でない最初のポート
+    } else { // 指定がなければ、Midi Through (どこにもつながっていない口) でない最初のポート。Midi Through しかなければ、その先頭
         id = 0;
         for (size_t i = 0; i < names.size(); i++)
             if (!containsNoCase(names[i].c_str(), "Midi Through")) {
@@ -498,22 +498,11 @@ HostMidiPort* openHostMidiPort(const char* spec, char* err, size_t errSize) {
                 break;
             }
     }
-    int port = -1;
-    snd_midi_event_t* coder = nullptr;
-    if (id >= 0) {
-        port = snd_seq_create_simple_port(seq, "out", SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ,
-                                          SND_SEQ_PORT_TYPE_MIDI_GENERIC | SND_SEQ_PORT_TYPE_APPLICATION);
-        if (port < 0 || snd_seq_connect_to(seq, port, dests[id].client, dests[id].port) < 0 ||
-            snd_midi_event_new(16, &coder) < 0) {
-            snprintf(err, errSize, "cannot connect to the MIDI output device \"%s\"", names[id].c_str());
-            id = -1;
-        }
-    }
-    if (id < 0) {
-        snd_seq_close(seq);
-        return nullptr;
-    }
-    return new AlsaPort(seq, port, coder);
+    if (id < 0) return false;
+    *client = dests[id].client;
+    *port = dests[id].port;
+    snprintf(name, nameSize, "%s", names[id].c_str());
+    return true;
 }
 
 bool listHostMidiPorts(FILE* f) {

@@ -49,6 +49,12 @@ USB キーボードの Ctrl + Alt + Delete で Raspberry Pi を再起動する (
 X68000 にキーが届いているか (スキャンコードと文字コード) は、X68000 の上で動かす確認プログラム `KEYCHK.R` で見られる
 ([tools/keycheck/README.md](../tools/keycheck/README.md))。
 
+## Windows のホスト版の Windows キー
+
+Windows のホスト版では、pix68k のウィンドウを選んでいる間、キーボードをつかむ (SDL の `SDL_SetWindowKeyboardGrab()`)。Windows キー (OPT.1 / OPT.2) は
+スタートメニューを開かずに X68000 に届く。その間は Windows キーを使うショートカット (Windows + D など) も Windows に届かない。Windows の機能を使うときは、
+Alt + Tab かマウスで、ほかのウィンドウに移る。Windows + L と Ctrl + Alt + Delete は Windows が先に受け取る。
+
 ## Pi 400 のキーボード
 
 Pi 400 の本体のキーボードは、Pi の中では USB の HID キーボードとして見える (VID:PID は `04d9:0007`。US 版と日本語版で同じ)。

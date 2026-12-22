@@ -78,8 +78,21 @@ SRAM が初期値のままだと、ROM 起動のアドレスが外付け SCSI �
 
 `BOOT=STD` は起動装置だけを変え、ROM 起動のアドレスは書かないので、先に `BOOT=SCSI0` を実行する必要がある。
 
-フロッピーディスクがないときは、`sram_boot=scsi0` (ホスト版は `--sram-boot scsi0` も) で起動すると同じ設定になる。そのあと `sram_boot=std` に
-変えるか、指定を消す ([build-and-test.md](build-and-test.md))。`sram_boot=` を指定したときは、下の起動の警告 (`boot_warn=`) は上書きしたあとの設定で判断する。
+フロッピーディスクがないときは、`pix68k.cfg` に `sram_boot=scsi0` (ホスト版は `--sram-boot scsi0` も) と書いて起動すると同じ設定になる。そのあと `sram_boot=std` に
+変えるか、指定を消す ([build-and-test.md](build-and-test.md))。
+
+`sram_boot=` の動き:
+
+- `pix68k.cfg` に書いたとき (ホスト版は `--sram-boot` を付けたときも) だけ SRAM を書き換える。書かなければ (既定の `keep` も) 今までどおり、SRAM の起動装置には触らない
+- 書いてある間は、電源を入れるたびに SRAM の起動装置 ($ED0018) と起動の番地 ($ED000C か $ED0010) を指定の値にする。`SWITCH.X` で起動装置を変えても、
+  次の起動で `sram_boot=` の値に戻る。`SWITCH.X` で変えた設定を使いたいときは、`sram_boot=` の行を消す
+- 書き換えた値は SRAM のファイルにも保存されるので、行を消したあとも、最後に書き換えた起動装置のまま起動する
+- `scsi0`〜`scsi6` は SCSI の装置から起動する設定なので、外付け SCSI ボード (`scsi_ex=on`) か内蔵 SCSI (X68030、060turbo) が要る。
+  番地は電源を入れたときにつながっているもので決め、外付けボードがあれば $EA0020 + ID x 4、なければ内蔵 SCSI の $FC0000 + ID x 4 にする。
+  `scsi_ex=on` でもボードの ROM (`SCSIEXROM.DAT`) が読めなければ、ボードはないものとして扱う
+- どちらもない構成では SRAM を変えない。ベアメタル版はログに警告を出して `sram_boot=` を無視する。ホスト版は、最初の起動
+  (68000 で `--scsi-ex` なし) なら起動せずに終わり、設定メニューの Restart でそうなったときは警告を出して無視する
+- `sram_boot=` を指定したときは、下の起動の警告 (`boot_warn=`) は上書きしたあとの設定で判断する
 
 CD-ROM 装置 (`src/x68k/cd_drive.h`、コマンドは `src/x68k/spc.cpp`) は、SCSI-2 の規格 (X3T9.2/375R revision 10L) の次のコマンドに答える:
 TEST UNIT READY、REZERO UNIT、REQUEST SENSE、INQUIRY (装置タイプ 5、取り外しできる媒体)、READ(6) / READ(10)、READ CAPACITY、
