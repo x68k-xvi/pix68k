@@ -52,7 +52,7 @@ pix68k [-r ROM のディレクトリ] [-0 FD0] [-1 FD1] [-h HDF] [その他]
 | オプション | 設定ファイルのキー | 内容 |
 |---|---|---|
 | `--cpu 68000\|68030\|68060` | `cpu` | 68030 なら X68030 (25MHz、68882)。68060 なら 060turbo (50MHz)。IPL ROM と SRAM の既定のファイルが変わる ([x68030.md](x68030.md)、[060turbo.md](060turbo.md)) |
-| `--clock MHZ` | `clock` | CPU のクロック。68000 は 10、16 (既定)、24。68060 は 50 (既定)、75、100。CPU に合わないクロックは警告を出して既定にする |
+| `--clock MHZ` | `clock` | CPU のクロック。68000 は 10、16 (既定)、24。68060 は 25 から 196 (既定 50。実機の 060turbo は 50。ほかの値はボードのオシレータを替えたのと同じ扱いで、本体のバス (25MHz) の時間は変わらない)。CPU に合わないクロックは警告を出して、その CPU の既定にする |
 | `--ram MB` | `ram` | 本体のメモリ (1〜12MB、既定 4MB) |
 | `--high-mem MB` | `high_mem` | X68030 のハイメモリ (`$01000000` から、最大 16MB) |
 | `--local-mem MB` | `local_mem` | 060turbo のローカルメモリ (`$10000000` から、最大 256MB、既定 128MB) |
@@ -68,7 +68,7 @@ pix68k [-r ROM のディレクトリ] [-0 FD0] [-1 FD1] [-h HDF] [その他]
 |---|---|---|
 | `--no-wait` | - | 実時間に合わせず、できるだけ速く動かす |
 | `--max-speed` | `max_speed` | CPU の命令を、実時間に間に合う範囲で一番速く動かす (周辺機器と画面は実時間のまま)。終わるときに速さを出す |
-| `--speed060 N` | `speed060` | 060turbo の命令の速さ (実機の 68060 を 100 とした %、5〜6400、既定 100) |
+| `--speed060 N` | `speed060` | 古い書き方。060turbo のクロックを `--clock` × N / 100 (MHz。四捨五入して 25 から 196) に読み替える (5〜6400、既定 100)。`--max-speed-limit` も、上限の速さが同じになるよう読み替える |
 | `--max-speed-limit N` | `max_speed_limit` | 060turbo で `--max-speed` が上げる速さの上限 (同じ単位。0 は上限なし) |
 
 ## SRAM
@@ -128,6 +128,7 @@ pix68k [-r ROM のディレクトリ] [-0 FD0] [-1 FD1] [-h HDF] [その他]
 | `--midi-sc55 DIR` | `midi_sc55` | SC-55mkII の 5 つの ROM を置いたディレクトリ。`--midi` と `--midi-out sc55` も付けたことになる |
 | `--midi-host-port list\|N\|NAME` | `midi_host_port` | `--midi-out host` の出力デバイス。`list` は一覧を出して終わる。N は番号、NAME は名前の一部。`--midi` と `--midi-out host` も付けたことになる |
 | `--midi-uart-family gs\|mt32` | `midi_uart_family` | `--midi-out uart` の先の音源。止めるバイトが変わる |
+| `--midi-delay MS` | `midi_host_delay` | Linux の `--midi-out host` で、MIDI をそのフレームが鳴る時刻より何 ms 遅らせるか (0〜500、既定 0。相手の音源の遅れの分を合わせる) |
 | `--midi-dump FILE` | - | MIDI のバイト列をファイルに書く (試験用) |
 
 ## 入力 (ジョイスティック、キー)
@@ -150,7 +151,7 @@ pix68k [-r ROM のディレクトリ] [-0 FD0] [-1 FD1] [-h HDF] [その他]
 | `--config FILE` | 設定ファイル (ベアメタル版の `pix68k.cfg` と同じ形式と項目)。コマンドラインのほうが優先する。ファイル名の値は、`/` で始まらなければ設定ファイルのディレクトリから。メニューの Save settings はこのファイルに書く |
 | `--profile NAME` | 起動の組み合わせ。`--config` のディレクトリの `pix68k-NAME.cfg` を、`--config` のファイルの共通の項目 (ネットワーク、画面の出し方など) に重ねて読む。`autotype=` があれば `--type` / `--type-after` にする |
 | `--type TEXT` | 起動して `--type-after` フレーム (既定 900) たったら、TEXT をキーボードから打つ (`\n` は改行)。`autotype=` の代わり |
-| `--type-after N` | `--type` を打ち始めるまでのフレーム数 |
+| `--type-after N` | `--type` を打ち始めるまでのフレーム数。設定ファイルの `autotype_wait=` (秒。55 フレーム / 秒で換算) と同じ |
 
 ## 試験、診断用
 

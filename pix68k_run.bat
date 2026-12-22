@@ -9,6 +9,14 @@ exit /b
 # 実行ファイルのフルパス
 $exe = 'C:\workspace\pix68k\build\pix68k.exe'
 
+# 追加オプション($optsを上書きできます)
+$ext = @(
+
+    '-0',   'disk/1.xdf'
+    '-1',   'disk/2.xdf'
+
+)
+
 # 「#」以降はコメント
 $opts = @(
 
@@ -67,12 +75,12 @@ $opts = @(
     '--clock', '16'                 # 10 or 16 or 24
 #   '--cpu',   '68030'              # MPU68030 IPL ROMはIPLROM30.DAT/SRAMはsram30.datを使用する
 #   '--clock', '25'                 # 25 で固定
-#   '--cpu',   '68060'              # MPU68060 IPL ROMはIPLROM060.DAT/SRAMはsram60.datを使用する。ROM30_060.DATがあれば使用する
-#   '--clock', '100'                # 50 or 75 or 100
+#   '--cpu',   '68060'              # MPU68060 IPL ROMはIPLROM060.DAT/SRAMはsram060.datを使用する。ROM30_060.DATがあれば使用する
+#   '--clock', '100'                # 68060は25～196MHzまで指定可能(既定50。実機の060turboは50)。本体のバス(25MHz)の時間は変わらない
 
     # 速度追加設定
 #    '--max-speed'               # CPU(68000/68030/68060)の命令を、実時間に間に合う範囲で一番速く動かす
-#    '--speed060',        '6400' # 060turbo の命令の速さ。選んだクロックの実機の 68060 を 100 とした %。5 から 6400、既定 100
+#    '--speed060',        '6400' # 古い書き方。060turbo のクロックを --clock × N / 100 (MHz。四捨五入して 25 から 196)に読み替える。5 から 6400、既定 100。--clock を使うこと
 #    '--max-speed-limit', '0'    # 060turbo で、--max-speed が上げる速さの上限。既定の 0 は上限なし。100 で実機の速さまで
 #    '--no-wait'                 # 実時間に合わせず、できるだけ速く動かす(音も出力されません)
 
@@ -124,7 +132,8 @@ $opts = @(
 #   '--midi-sc55',        'rom/sc55'          # SC-55mkII の 5 つの ROM を置いたディレクトリ。--midi と --midi-out sc55 も付けたことになる
 #   '--midi-host-port',   'list'              # --midi-out host の出力デバイス。list は一覧を出して終わる。N は一覧の番号、NAME は名前の一部。--midi と --midi-out host も付けたことになる
 #   '--midi-uart-family', 'gs'                # --midi-out uart の先の音源。gs or mt32。止めるバイトが変わる
-#   '--midi-dump',        'midi.bin'          # MIDIのバイト列をファイルに書く(試験用)
+#   '--midi-delay',       '0'                 # Linux の --midi-out host で、MIDIをそのフレームが鳴る時刻より何ms遅らせるか(0-500、既定0)。Windowsでは効かない
+#   '--midi-dump',        'midi.bin'         # MIDIのバイト列をファイルに書く(試験用)
 
     # ネットワーク(Neptune-X)
 #   '--neptune'                               # ネットワークボード Neptune-X(NE2000互換、$ECE000)をつなぐ
@@ -178,4 +187,4 @@ $opts = @(
     # CI用
 #   '--frames', '120'                         # X68000 の N フレーム分動かしたら終わる。SDL_VIDEODRIVER=dummy と組み合わせる
 )
-& $exe @opts
+& $exe @opts @ext
