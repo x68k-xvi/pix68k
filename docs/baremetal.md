@@ -169,7 +169,6 @@ Pi 5 の 2GB のモデルで足りるかは、`heap low` の使った量で見�
 USB マウスは X68000 のマウス (SCC につながるシリアルマウス)、USB ゲームパッド (2 台まで) はジョイスティック 1、2 になる。
 Circle が配置を知っているゲームパッドは十字キーが上下左右、A がトリガ A、B がトリガ B。上のボタン (Xbox の並びの Y、ソニーの △) はトリガ A の連射、左のボタン (X、□) はトリガ B の連射 (押している間、2 フレーム押して 2 フレーム離すのを繰り返す。60Hz の画面で 1 秒に 15 回。同じトリガのふつうのボタンも押していれば、押したままになる)。連射はボタンの位置で決める: Switch の Pro コントローラと、pix68k の表にある Switch 互換のゲームパッドは、上の X がトリガ A の連射、左の Y がトリガ B の連射。ソニーのゲームパッド (DualShock 3 / 4 など。USB の VID が 054C のものと、Bluetooth の DualShock 4 / DualSense) は、○ がトリガ A、× がトリガ B (△ と □ の連射は同じ)。設定メニューの決定はトリガ A、戻るはトリガ B なので、ソニーのゲームパッドでは ○ が決定、× が戻るになる。知らないものは最初のハットと最初の 2 本の軸 (遊び 40%) が上下左右、ボタン 1 / 2 がトリガ A / B。
 Circle が配置を知らなくても、pix68k の表 (`platform::findPadLayout()`) に VID:PID があるゲームパッドは、ボタンを Circle の並び (TGamePadButton) に並べ直し、配置の分かるゲームパッドと同じに扱う (Home、Select + 上、Start + Select も使える)。つないだときのログは `gamepad attached (upad1, 0f0d:00c1, joystick 1, layout HORIPAD S)` のようになる。表にあるのは HORI の HORIPAD S (0f0d:00c1。Y、B、A、X、L、R、ZL、ZR、-、+、左スティック、右スティック、Home、Capture の順。+ が Start、- と Capture が Select) と、HORI の PCエンジン用のパッド PCEngine PAD (0f0d:0138。I がトリガ A、II がトリガ B、RUN が Start、SELECT が Select。Home ボタンがないので、設定メニューは SELECT + 上で開く)。
-USB のサイバースティック (XE1AJ-USB、17a7:0005) も、設定なしで使える。ログは `gamepad attached (upad1, 17a7:0005, joystick 1, layout Cyber Stick)` になる。割り当ては [cyberstick.md](cyberstick.md#usb-のサイバースティック-xe1aj-usb)。`pads.txt` に行があれば、そちらを使う (その場合、サイバースティックのモードではスティックが中央のまま動かない)。
 表にないゲームパッドの並びは、`pix68k.cfg` に `pad_log=on` を書くと調べられる。ボタンを 1 つずつ押すと、`gamepad 1: buttons=4 hat=8` のように、ボタンのビット (レポートの順) とハットの生の値がログに出る。ログはボタンを押すたびに USB の割り込みの中で書く (そのぶん割り込みの処理が長くなる) ので、調べ終えたら `pad_log=off` に戻す (行を消してもよい)。
 `/pix68k/pads.txt` に VID:PID の行があるゲームパッドは、その並びで使う。優先順位は、`pads.txt`、Circle が知っている配置、pix68k の表、の順。書き方は [config-reference.md](config-reference.md#padstxt-ゲームパッドのボタンの並び) にある。つないだときのログは `gamepad attached (upad1, 1234:5678, joystick 1, layout from pads.txt)` になる。画面を見ながら作ることもできる ([settings-menu.md](settings-menu.md) の「ゲームパッドのボタンの並びを決める」)。並びの分からないゲームパッドは、つないでから 15 秒の間、ボタンの 3 秒の長押しでも始められる。
 Circle が配置を知っているゲームパッドか、pix68k の表にあるゲームパッドか、`pads.txt` に割り当てを書いたゲームパッドで Start と Select (Switch Pro コントローラは + と -。Circle は Capture も Select と同じビットで返すので、+ と Capture でもよい) を同時に押すと、設定メニューの Reset と同じく X68000 をリセットする (X68000 を止めてディスクを書いてからリセットし、ログに `gamepad Start+Select: resetting the X68000` と `reset` を出す)。押したままでは 1 回だけで、両方を離すまで次は受けない。両方を押したままつないだときも、離して押し直すまではリセットしない。Home か Select + 上で設定メニューを開く ([settings-menu.md](settings-menu.md))。設定メニューや起動の組み合わせのメニューを出している間は扱わない (`platform::PadResetCombo`)。配置の分からないゲームパッドでは、`pads.txt` に書かなければ、どのボタンが Start か分からないので使えない。
@@ -189,7 +188,7 @@ GPU の拡大の補間は `config.txt` の `scaling_kernel` で決まり、何�
 
 ```
 RPi5 2.4GHz    Raspberry Pi のモデルと ARM のクロック (10 秒ごとのログの cpu: の行で測った値。測れなければ要求した値)
-68030 25MHz    MPU とクロック (68000 10MHz / 16MHz、68030 25MHz、68060 50MHz など。pix68k.cfg の cpu= と clock= で決まる値)
+68030 25MHz    MPU とクロック (68000 10MHz / 16MHz / 24MHz、68030 25MHz、68060 50MHz など。pix68k.cfg の cpu= と clock= で決まる値)
 55.5/55.4/0    直近 1 秒に合成したフレームの fps / 画面に写したフレームの fps (0.1 まで) / 写す前に次のフレームに置き換わった数
        100%    X68000 の速さ (実時間の何 %)
    HEAP 52M    1GB より下のヒープの使った量 (MB。上の cpu: の行の説明の heap low と同じ値で、一度でも切り出した量)
@@ -480,7 +479,7 @@ tools/build_baremetal.sh 2          # → build/baremetal-raspi2/app/kernel7.img
 
 Raspberry Pi 3 / Raspberry Pi 4 / Raspberry Pi 5 版と違うところ:
 
-- 機種は X68000 (68000、10MHz / 16MHz) だけ。X68030 と 060turbo (68030 / 68060 のコア) と、数値演算プロセッサボード (`fpu_board=on`) は入っていない。FPU の計算が 128 ビットの整数 (`unsigned __int128`) を使い、32 ビットの ARM の GCC にはないため。`fpu_board=on` と書くと、ログに `FPU board ...: not in this build` と出て、ボードなしで動く
+- 機種は X68000 (68000、10MHz / 16MHz / 24MHz) だけ。X68030 と 060turbo (68030 / 68060 のコア) と、数値演算プロセッサボード (`fpu_board=on`) は入っていない。FPU の計算が 128 ビットの整数 (`unsigned __int128`) を使い、32 ビットの ARM の GCC にはないため。`fpu_board=on` と書くと、ログに `FPU board ...: not in this build` と出て、ボードなしで動く
 - コンパイラは arm-none-eabi-gcc (接頭辞は `PREFIX32` で変えられる)。Linux 向けの GCC (arm-linux-gnueabihf-gcc) ではビルドできない
 - 確かめたコンパイラは Homebrew の 16.2.0 (実機で起動) と Arm GNU Toolchain 15.2.Rel1。Ubuntu のパッケージの arm-none-eabi-gcc 14.2.1 は使えない: 64 ビットの値を読むところで `ldrd r2, [r2, r3]` のような、Cortex-A7 では未定義命令の例外になる命令を出し、できたカーネルは X68000 を動かし始めた直後に止まった。ビルドの最後に `tools/baremetal_arm32_check.sh` がこの形の命令を探し、あれば失敗にする
 - QEMU 用のビルド (`--qemu`) はなく、QEMU の raspi2b では起動を確かめていない (UART に何も出なかった。原因は調べていない)
@@ -528,7 +527,7 @@ tools/build_baremetal.sh 1          # → build/baremetal-raspi1/app/kernel.img
 
 Raspberry Pi 2 版 (上の節) と同じところ:
 
-- 32 ビットのカーネルで、コンパイラは arm-none-eabi-gcc。機種は X68000 (68000、10MHz / 16MHz) だけ
+- 32 ビットのカーネルで、コンパイラは arm-none-eabi-gcc。機種は X68000 (68000、10MHz / 16MHz / 24MHz) だけ
 - `cmdline.txt` に `pix68k_gpu_scale=` がなければ `pix68k_gpu_scale=2` として動き、`video_scale=` の既定は `integer`
 
 違うところ:
