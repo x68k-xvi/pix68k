@@ -529,7 +529,12 @@ bool HumanFs::nextMatch(Search& s, FileInfo& out) {
                 char label[HostFs::NAME_BUF];
                 if (!fs_->volumeLabel(label, (int)sizeof label) || !toVolumeLabel(label, out.name))
                     strcpy(out.name, VOLUME_LABEL);
-                return true;
+                // ディスクのラベルと同じく、名前が合うときだけ返す (ラベルは主部 18 + 拡張子 3 の 21 バイトに続けて置く)
+                char key[21];
+                memset(key, ' ', sizeof key);
+                const size_t len = strlen(out.name);
+                memcpy(key, out.name, len < sizeof key ? len : sizeof key);
+                if (matchPattern(s.pattern, key)) return true;
             }
             break;
         case 1:

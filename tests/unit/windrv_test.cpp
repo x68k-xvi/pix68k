@@ -452,6 +452,10 @@ void testFiles() {
     // ボリュームラベルは、ホストのドライブのラベル
     fs.label = "Data Disk";
     CHECK_EQ(same(list(h, ns("\t", "*"), 0x08), {"Data Disk"}), true);
+    // 名前を指定した FILES には、ラベルは名前が合うときだけ出る (mint は属性 $FF でコピー元を調べる。ラベルを返すと、
+    // ボリュームラベルの属性のファイルを作ろうとして失敗する)
+    CHECK_EQ(same(list(h, ns("\t", "README", "TXT"), 0xff), {"readme.txt"}), true);
+    CHECK_EQ(same(list(h, ns("\t", "data disk"), 0xff), {"Data Disk"}), true);
     fs.label.clear();
     // ワイルドカードのない名前 (README.TXT)
     CHECK_EQ(same(list(h, ns("\t", "README", "TXT"), 0x20), {"readme.txt"}), true);
