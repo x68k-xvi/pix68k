@@ -93,6 +93,7 @@ $opts = @(
 
     # FC2pin
     '--fc2-cut'               # FC2 ピンをカットした本体にする。NetBSD/x68kのXサーバを動かすときの改造で、ユーザプロセスがスーパーバイザ専用のI/Oをmmapして直接使うOSでは要る
+#   '--internal-scsi', 'auto'                 # 内蔵SCSIのある機種か。auto(既定。IPL ROMで見分ける)、on、off。内蔵SCSIのROMがないときの$FC0000〜$FDFFFFの見え方が変わる
 
     # SCSI
     '--scsi-ex'                          # 外付け SCSI ボード(CZ-6BS1相当)をつなぐ
