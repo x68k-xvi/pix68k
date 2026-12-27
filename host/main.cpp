@@ -2478,7 +2478,7 @@ void copySetting(platform::Settings& to, const platform::Settings& from, const p
 void rememberCommandLine(Options& opt) {
     // メニューの Restart は、相対パスを設定ファイルのディレクトリからとして読む。コマンドラインで今のディレクトリから
     // 渡したものは、絶対パスにしておく
-    for (char* p : {opt.mercuryRhythm, opt.midiSf2, opt.midiMt32Ctrl, opt.midiMt32Pcm, opt.midiSc55})
+    for (char* p : {opt.windrv, opt.mercuryRhythm, opt.midiSf2, opt.midiMt32Ctrl, opt.midiMt32Pcm, opt.midiSc55})
         absolutePath(p, sizeof opt.midiSf2);
     opt.commandLine = opt.menuSettings = runningSettings(opt);
     for (int i = 0; i < platform::kSettingKeyCount; i++) {
