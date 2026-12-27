@@ -330,6 +330,50 @@ void testSettings() {
         }
         CHECK_EQ((int)applySetting(v, "video_scale", "auto"), (int)SettingResult::BAD_VALUE);
         CHECK_EQ(v.videoScale, VIDEO_SCALE_FULL); // 変えない
+        // scale_up= と scale_down= (ホスト版の補間)。片方を変えても、もう片方は変わらない
+        CHECK_EQ(v.scaleUp, (int)RESAMPLE_BEST); // 既定は sharp と area
+        CHECK_EQ(v.scaleDown, (int)RESAMPLE_BEST);
+        static const char* const kUps[] = {"nearest", "linear", "sharp"};
+        static const char* const kDowns[] = {"nearest", "linear", "area"};
+        for (int i = 0; i < 3; i++) {
+            CHECK_EQ((int)applySetting(v, "scale_up", kUps[i]), (int)SettingResult::OK);
+            CHECK_EQ(v.scaleUp, i);
+            CHECK_EQ(v.scaleDown, i == 0 ? 2 : i - 1);
+            CHECK_EQ((int)applySetting(v, "scale_down", kDowns[i]), (int)SettingResult::OK);
+            CHECK_EQ(v.scaleDown, i);
+            CHECK_EQ(strcmp(scaleUpName(i), kUps[i]), 0);
+            CHECK_EQ(strcmp(scaleDownName(i), kDowns[i]), 0);
+        }
+        // もう片方にだけある値は受け付けない
+        CHECK_EQ((int)applySetting(v, "scale_up", "area"), (int)SettingResult::BAD_VALUE);
+        CHECK_EQ((int)applySetting(v, "scale_down", "sharp"), (int)SettingResult::BAD_VALUE);
+        CHECK_EQ(v.scaleUp, (int)RESAMPLE_BEST);
+        CHECK_EQ(v.scaleDown, (int)RESAMPLE_BEST);
+        CHECK_EQ(strcmp(scaleUpName(3), "?"), 0);
+        CHECK_EQ(strcmp(scaleDownName(-1), "?"), 0);
+        {
+            const SettingKey* up = findSettingKey("scale_up");
+            const SettingKey* down = findSettingKey("scale_down");
+            CHECK_EQ(up != nullptr && up->host && !up->restart, 1);
+            CHECK_EQ(down != nullptr && down->host && !down->restart, 1);
+        }
+        // 縦か横のどちらかでも縮むなら scale_down=、等倍なら補間しない、ほかは scale_up=
+        static const struct {
+            int sw, sh, dw, dh, mode;
+            bool shrink;
+        } kPicks[] = {
+            {768, 512, 768, 512, RESAMPLE_NEAREST, false}, // 等倍
+            {768, 512, 1440, 1080, RESAMPLE_LINEAR, false}, // 両方とも拡大
+            {768, 512, 768, 1024, RESAMPLE_LINEAR, false},  // 横は等倍、縦は拡大
+            {768, 512, 682, 512, RESAMPLE_BEST, true},      // 横だけ縮む
+            {1024, 424, 1000, 750, RESAMPLE_BEST, true},    // 横は縮み、縦は拡大
+            {768, 512, 384, 256, RESAMPLE_BEST, true},      // 両方とも縮む
+        };
+        for (const auto& c : kPicks) {
+            const ResamplePick p = pickResample(RESAMPLE_LINEAR, RESAMPLE_BEST, c.sw, c.sh, c.dw, c.dh);
+            CHECK_EQ(p.mode, c.mode);
+            CHECK_EQ(p.shrink, c.shrink);
+        }
         // video_filter= は , で並べる。順番は問わず、前後の空白と空の項目は無視する。「none」か空なら効果なし。
         // 知らない名前 (後の版で増える名前) は飛ばして、知っている名前だけを使い、IGNORED_NAME を返す。
         // 枠 (cz-600de、cz-600db) はどちらか 1 つで、両方を書いたらあとのものを使い、EXCLUSIVE_NAME を返す
@@ -566,29 +610,6 @@ void testSettings() {
         CHECK_EQ((int)applySetting(st, "stereo", "off"), (int)SettingResult::OK);
         CHECK_EQ(st.stereo, 0);
     }
-    // 拡大と縮小の補間 (ホスト版だけ): scale_up= は nearest、linear、sharp (既定)、scale_down= は nearest、linear、area (既定)
-    {
-        Settings sc;
-        CHECK_EQ(sc.scaleUp, platform::SCALE_UP_SHARP);
-        CHECK_EQ(sc.scaleDown, platform::SCALE_DOWN_AREA);
-        CHECK_EQ((int)applySetting(sc, "scale_up", "linear"), (int)SettingResult::OK);
-        CHECK_EQ(sc.scaleUp, platform::SCALE_UP_LINEAR);
-        CHECK_EQ((int)applySetting(sc, "scale_up", "nearest"), (int)SettingResult::OK);
-        CHECK_EQ(sc.scaleUp, platform::SCALE_UP_NEAREST);
-        CHECK_EQ((int)applySetting(sc, "scale_up", "area"), (int)SettingResult::BAD_VALUE); // area は縮小だけ
-        CHECK_EQ(sc.scaleUp, platform::SCALE_UP_NEAREST);
-        CHECK_EQ((int)applySetting(sc, "scale_down", "linear"), (int)SettingResult::OK);
-        CHECK_EQ(sc.scaleDown, platform::SCALE_DOWN_LINEAR);
-        CHECK_EQ((int)applySetting(sc, "scale_down", "sharp"), (int)SettingResult::BAD_VALUE); // sharp は拡大だけ
-        CHECK_EQ(sc.scaleDown, platform::SCALE_DOWN_LINEAR);
-        char cv[16];
-        const platform::SettingKey* uk = platform::findSettingKey("scale_up");
-        CHECK_EQ(uk != nullptr && !uk->restart && uk->host, 1);
-        CHECK_EQ(formatSetting(sc, *uk, cv, sizeof cv), 1);
-        CHECK_EQ(strcmp(cv, "nearest"), 0);
-        const platform::SettingKey* dk = platform::findSettingKey("scale_down");
-        CHECK_EQ(dk != nullptr && !dk->restart && dk->host, 1);
-    }
     // スプライトのメモリの量 (#456): 32k (既定、改造なし) と 64k (増設した本体)。on / off は受け付けない
     {
         Settings sp;
@@ -625,6 +646,13 @@ void testSettings() {
         CHECK_EQ(sp.cyberInvertY, 0);
         CHECK_EQ((int)applySetting(sp, "cyber_invert_y", "on"), (int)SettingResult::OK);
         CHECK_EQ(sp.cyberInvertY, 1);
+        // cursor_numpad=: カーソルキーをテンキーの 8 / 2 / 4 / 6 として送る (on / off、既定 off。#676)
+        CHECK_EQ(sp.cursorNumpad, 0);
+        CHECK_EQ((int)applySetting(sp, "cursor_numpad", "on"), (int)SettingResult::OK);
+        CHECK_EQ(sp.cursorNumpad, 1);
+        CHECK_EQ((int)applySetting(sp, "cursor_numpad", "numpad"), (int)SettingResult::BAD_VALUE);
+        CHECK_EQ((int)applySetting(sp, "cursor_numpad", "off"), (int)SettingResult::OK);
+        CHECK_EQ(sp.cursorNumpad, 0);
         // cyber_usb_deadzone=: USB の CYBER STICK のスティックの遊び (0〜50 %、既定 12)
         CHECK_EQ(sp.cyberUsbDeadzone, 12);
         CHECK_EQ((int)applySetting(sp, "cyber_usb_deadzone", "20"), (int)SettingResult::OK);
@@ -658,7 +686,56 @@ void testSettings() {
     CHECK_EQ((int)applySetting(s, "midi_host_delay", "501"), (int)SettingResult::BAD_VALUE);
     CHECK_EQ((int)applySetting(s, "midi_host_delay", "-1"), (int)SettingResult::BAD_VALUE);
     s.midiHostDelay = 0;
-    CHECK_EQ((int)applySetting(s, "midi_out", "usb"), (int)SettingResult::BAD_VALUE);
+    CHECK_EQ((int)applySetting(s, "midi_out", "usb"), (int)SettingResult::OK); // USB MIDI の機器 (#649)
+    CHECK_EQ(s.midiOut, 6);
+    CHECK_EQ(s.midiUsbDevice[0], 0);
+    CHECK_EQ(s.midiUsbCable, 1);
+    CHECK_EQ((int)applySetting(s, "midi_usb_device", "8"), (int)SettingResult::OK);
+    CHECK_EQ(strcmp(s.midiUsbDevice, "8"), 0);
+    static const char* const kBadUsb[] = {"1a86", "1a86:", "1a86:752", "1a86:752d0", "1a86-752d", "1a86:752g", "11", "x", ":"};
+    for (const char* bad : kBadUsb) CHECK_EQ((int)applySetting(s, "midi_usb_device", bad), (int)SettingResult::BAD_VALUE);
+    CHECK_EQ(strcmp(s.midiUsbDevice, "8"), 0);
+    platform::UsbDeviceSelect usb;
+    CHECK_EQ(platform::parseUsbDeviceSelect("8", usb) && !usb.byId && usb.index == 7, true);
+    CHECK_EQ((int)applySetting(s, "midi_usb_device", "1a86:752D"), (int)SettingResult::OK); // USB の ID
+    CHECK_EQ(platform::parseUsbDeviceSelect(s.midiUsbDevice, usb) && usb.byId && usb.vendor == 0x1A86 && usb.product == 0x752D, true);
+    CHECK_EQ(platform::parseUsbDeviceSelect("", usb) && !usb.byId && usb.index == 0, true);
+    // 機器が返した製品名: 見えない字を除き、長さを切る
+    static const struct {
+        const char* in;
+        size_t size;
+        const char* want; // nullptr なら、名前なし
+    } kNames[] = {{"Yamaha AG06MK2", 32, "Yamaha AG06MK2"}, {"  a \t  b\r\n", 32, "a b"}, {"\x1b[2Jx\x7f\x80\xff", 32, "[2Jx"},
+                  {"12345678", 9, "12345678"}, {"123456789", 9, "12345..."}, {"1234 6789", 9, "1234..."}, {"12345678   ", 9, "12345678"},
+                  {"", 32, nullptr}, {"  \x01", 32, nullptr}, {"____ __", 32, nullptr}, {"_a", 32, "_a"}, {"________abc", 9, nullptr}, {"_____abcdef", 9, nullptr}, {"____abcdef", 9, "____a..."}, {nullptr, 32, nullptr}, {"abc", 4, nullptr}};
+    for (const auto& n : kNames) {
+        char out[33];
+        memset(out, '#', sizeof out);
+        const bool ok = platform::usbProductName(n.in, out, n.size);
+        CHECK_EQ(ok, n.want != nullptr);
+        CHECK_EQ(strcmp(out, n.want ? n.want : ""), 0);
+        CHECK_EQ(out[n.size], '#');
+    }
+    CHECK_EQ((int)applySetting(s, "midi_usb_device", "0"), (int)SettingResult::BAD_VALUE);
+    CHECK_EQ((int)applySetting(s, "midi_usb_device", "9"), (int)SettingResult::BAD_VALUE);
+    CHECK_EQ((int)applySetting(s, "midi_usb_cable", "16"), (int)SettingResult::OK);
+    CHECK_EQ(s.midiUsbCable, 16);
+    CHECK_EQ((int)applySetting(s, "midi_usb_cable", "0"), (int)SettingResult::BAD_VALUE);
+    CHECK_EQ((int)applySetting(s, "midi_usb_cable", "17"), (int)SettingResult::BAD_VALUE);
+    CHECK_EQ(s.midiDelay, 0);
+    CHECK_EQ((int)applySetting(s, "midi_delay", "-20"), (int)SettingResult::OK);
+    CHECK_EQ(s.midiDelay, -20);
+    CHECK_EQ((int)applySetting(s, "midi_delay", "-101"), (int)SettingResult::BAD_VALUE);
+    CHECK_EQ((int)applySetting(s, "midi_delay", "501"), (int)SettingResult::BAD_VALUE);
+    s.midiDelay = 0;
+    CHECK_EQ(s.midiSync, 1);
+    CHECK_EQ((int)applySetting(s, "midi_sync", "off"), (int)SettingResult::OK);
+    CHECK_EQ(s.midiSync, 0);
+    CHECK_EQ((int)applySetting(s, "midi_sync", "2"), (int)SettingResult::BAD_VALUE);
+    s.midiSync = 1;
+    s.midiUsbDevice[0] = 0;
+    s.midiUsbCable = 1;
+    CHECK_EQ((int)applySetting(s, "midi_out", "midi"), (int)SettingResult::BAD_VALUE);
     CHECK_EQ((int)applySetting(s, "midi_sf2", "GeneralUser.sf2"), (int)SettingResult::OK);
     CHECK_EQ(strcmp(s.midiSf2, "GeneralUser.sf2"), 0);
     // 音量 (vol_*=。#300): dB の整数 (-40 から 12。+ を付けてもよい) か off。書くときは + を付けない

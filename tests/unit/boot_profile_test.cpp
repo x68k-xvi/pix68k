@@ -297,11 +297,12 @@ void testOsdBarsProfile() {
     auto warn = [](bool, const char*, const char*, SettingResult) {};
     auto bad = [](bool, const char*) {};
     ConfigText base, prof;
-    load(base, "osd = on\nosd_bars = on\n");
+    load(base, "osd = on\nosd_bars = on\ncursor_numpad = on\n");
     load(prof, "cpu = 68060\nsc0 = CBXNEW.HDS\n");
     Settings s;
     readProfileSettings(base, &prof, s, false, warn, bad);
     CHECK_EQ(s.osdBars, 1); // 受け継ぐ
+    CHECK_EQ(s.cursorNumpad, 1); // cursor_numpad= も共通の項目 (#676)
     ConfigText prof2;
     load(prof2, "osd_bars = off\n");
     Settings s2;
@@ -358,6 +359,13 @@ void testVideoProfile() {
         readProfileSettings(base, &prof, s2, false, quiet, quietBad);
         CHECK_EQ(s2.videoFilter, (int)CRT_OFF);
         CHECK_EQ(s2.videoScale, (int)VIDEO_SCALE_ASPECT);
+        // scale_up= と scale_down= (ホスト版の補間) も共通の項目
+        load(base, "scale_up = linear\nscale_down = nearest\n");
+        load(prof, "fd0 = A.XDF\nscale_down = linear\n");
+        Settings s3;
+        readProfileSettings(base, &prof, s3, false, quiet, quietBad);
+        CHECK_EQ(s3.scaleUp, (int)RESAMPLE_LINEAR);
+        CHECK_EQ(s3.scaleDown, (int)RESAMPLE_LINEAR);
     }
     {
         // pix68k.cfg に残っている scanline= も受け継ぐ。組み合わせの scanline=off はあとの行なので勝つ

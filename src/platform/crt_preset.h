@@ -46,20 +46,6 @@ enum VideoScale : int {
     VIDEO_SCALE_FULL = 3,    // 画面全体に引き伸ばす
     VIDEO_SCALE_COUNT = 4,
 };
-// scale_up= と scale_down= の値 (ホスト版だけ。画面を拡大して出すときと、縮小して出すときの補間の仕方。ベアメタル版は読むだけで使わない)
-// 拡大: nearest は最近傍 (くっきり。倍率が整数でないと行や列の太さがばらつく)、linear はバイリニア (なめらかだがボケる)、
-//   sharp は最近傍で整数倍に広げてからバイリニア (画素の中はそのまま、境目だけ混ぜる。シャープバイリニア)
-// 縮小: nearest は最近傍 (画素が欠ける)、linear はバイリニア、area は CPU の面積平均 (欠けもむらもない)
-enum ScaleUp : int {
-    SCALE_UP_NEAREST = 0,
-    SCALE_UP_LINEAR = 1,
-    SCALE_UP_SHARP = 2,
-};
-enum ScaleDown : int {
-    SCALE_DOWN_NEAREST = 0,
-    SCALE_DOWN_LINEAR = 1,
-    SCALE_DOWN_AREA = 2,
-};
 // video_scale= を書いていないときの値。ベアメタル版の Pi 2 と Pi Zero / Pi 1 だけ integer (960x540 のフレームバッファを GPU が 2 倍するので、
 // 4:3 に伸ばすと写す量が増え、縦横比も整数倍でなくなる)。ほかは aspect (#365)
 #if defined(RASPPI) && RASPPI <= 2
@@ -67,6 +53,33 @@ inline constexpr int kDefaultVideoScale = VIDEO_SCALE_INTEGER;
 #else
 inline constexpr int kDefaultVideoScale = VIDEO_SCALE_ASPECT;
 #endif
+
+// scale_up= と scale_down= の値 (ホスト版だけ)。video_scale= で決めた枠に、効果 (video_filter=) なしで写すときの補間。
+// 縦か横のどちらかでも縮むなら scale_down=、そうでなければ scale_up= を使い、等倍なら補間しない (pickResample())。
+// 先頭の 2 つ (nearest と linear) は、どちらのキーでも同じ番号にする
+enum Resample : int {
+    RESAMPLE_NEAREST = 0, // いちばん近い画素
+    RESAMPLE_LINEAR = 1,  // 双線形
+    RESAMPLE_BEST = 2,    // 拡大は sharp (整数倍に広げてから双線形)、縮小は area (面積平均)。どちらも既定
+    RESAMPLE_COUNT = 3,
+};
+static const char* const kScaleUpNames[] = {"nearest", "linear", "sharp", nullptr};
+static const char* const kScaleDownNames[] = {"nearest", "linear", "area", nullptr};
+static const int kResampleValues[] = {RESAMPLE_NEAREST, RESAMPLE_LINEAR, RESAMPLE_BEST};
+
+inline const char* scaleUpName(int v) { return v >= 0 && v < RESAMPLE_COUNT ? kScaleUpNames[v] : "?"; }
+inline const char* scaleDownName(int v) { return v >= 0 && v < RESAMPLE_COUNT ? kScaleDownNames[v] : "?"; }
+
+// sw x sh の絵を dw x dh に写すときの補間。shrink は縮小か (RESAMPLE_BEST が area か sharp か)
+struct ResamplePick {
+    int mode;
+    bool shrink;
+};
+inline ResamplePick pickResample(int up, int down, int sw, int sh, int dw, int dh) {
+    if (dw < sw || dh < sh) return {down, true};
+    if (dw == sw && dh == sh) return {RESAMPLE_NEAREST, false};
+    return {up, false};
+}
 
 // 表を作って写す効果か (ゆがみかマスクがある。スキャンラインだけなら、整数倍では表を使わない)
 inline bool crtNeedsMap(int preset) { return (preset & (CRT_CURVE | CRT_MASK)) != 0; }
@@ -97,16 +110,6 @@ inline const char* videoFilterName(int filter) {
         (filter & CRT_BEZEL_BITS) == CRT_BEZEL_BITS)
         return "?";
     return names[videoBezel(filter)][filter & CRT_EFFECT_BITS];
-}
-
-// scale_up= と scale_down= に書く名前
-inline const char* scaleUpName(int v) {
-    static const char* const names[] = {"nearest", "linear", "sharp"};
-    return v >= 0 && v <= SCALE_UP_SHARP ? names[v] : "?";
-}
-inline const char* scaleDownName(int v) {
-    static const char* const names[] = {"nearest", "linear", "area"};
-    return v >= 0 && v <= SCALE_DOWN_AREA ? names[v] : "?";
 }
 
 // video_scale= に書く名前

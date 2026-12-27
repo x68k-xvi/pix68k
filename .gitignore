@@ -2,4 +2,5 @@ build/
 __pycache__/
 *.uf2
 *.bin
+x68k_screen.ppm
 work/

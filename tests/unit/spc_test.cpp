@@ -648,10 +648,13 @@ void testDiskCommands() {
     CHECK_EQ(r.buf[13], 0x16);
     CHECK_EQ(be32(r.buf + 12 + 1) & 0xffffff, 1);
     CHECK_EQ(r.buf[12 + 5], 8);
-    // PC = 1 (変えられるビット): ページの中身は全部 0
+    // PC = 1 (変えられるビット): ページコードと長さはそのままで、ページの中身は全部 0
     CHECK_EQ(r.run({0x1a, 0, 0x44, 0, 255, 0}, 255), 0);
+    CHECK_EQ(r.got, 36);
     CHECK_EQ(r.buf[12], 0x04);
+    CHECK_EQ(r.buf[13], 0x16);
     CHECK_EQ(r.buf[12 + 5], 0);
+    CHECK_EQ(r.buf[12 + 20], 0);
     // DBD = 1 ならブロックディスクリプタを省く。MODE SENSE(10) はヘッダが 8 バイト
     CHECK_EQ(r.run({0x1a, 0x08, 0x03, 0, 255, 0}, 255), 0);
     CHECK_EQ(r.got, 28);
@@ -1721,6 +1724,7 @@ void testBoard() {
 // ブロックへ書き、ディスクの中身で比べる
 void testDmaLocal() {
     printf("machine: scsi dma (channel 1) to local memory on 68060\n");
+    if (!x68k::Config::has020()) return; // 68030 / 68060 のコアが入っていないビルド
     const auto fc = m68k::FC_SUPER_DATA; // DMAC のレジスタはスーパーバイザのデータとして書く
     static uint8_t ipl[x68k::Machine::IPL_SIZE];
     memset(ipl, 0xff, sizeof ipl);
