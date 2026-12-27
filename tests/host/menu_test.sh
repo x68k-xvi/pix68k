@@ -8,6 +8,7 @@
 #   6. 画面の出し方 (Display のページの Scale、Scale up、Scale down、Scanlines、Mask) を変えて保存する。ホスト版では、前の crt= も scanline= も
 #      保存時に残す (crt= は知らせて無視し、scanline= は v0.1.0 のホスト版と同じく読まない)
 #   7. 音を鳴らしたまま変えるミキサー (Shift + F12): 開閉、音量だけの保存、X68000 が止まらないこと
+#   8. 起動の組み合わせ (System のページの Boot profile) を切り替える
 # 使い方: menu_test.sh <pix68k> [no-fpu-board] 。no-fpu-board は、数値演算プロセッサボードを外したビルド。ROM がなければ 77 (ctest の SKIP_RETURN_CODE)
 set -eu
 PIX68K=$1
@@ -189,4 +190,30 @@ grep -q '^clock=16$' cli.cfg || { cat out.txt cli.cfg; echo "NG: the menu did no
 printf '# Restart\n' > cli.cfg
 cli --mercury --press menu,end,up,enter
 [ "$(grep -c '^Mercury Unit at ' out.txt)" = 2 ] || { cat out.txt; echo "NG: Restart dropped --mercury"; exit 1; }
+
+# 起動の組み合わせ: System のページの先頭の Boot profile で Enter。一覧は pix68k.cfg、alpha の順で、いまのものから始まる。
+# 選んで Enter を押すと確かめ (はじめは No) が出るので、下の Yes を選ぶ
+mkdir prof
+printf '# base\n' > prof/pix68k.cfg
+printf '# alpha profile\nmercury=on\n' > prof/pix68k-alpha.cfg
+prof() {
+  "$PIX68K" -r "$ROM_DIR" --config prof/pix68k.cfg --no-sram --no-wait --no-audio --frames 200 --press-after 60 "$@" \
+    > out.txt 2>&1 || { cat out.txt; echo "NG: boot profile"; exit 1; }
+}
+after_switch() { sed -n '/^restarting with /,$p' out.txt > after.txt; }
+prof --press menu,16,16,16,enter,enter,down,enter,down,enter
+want 'restarting with profile alpha'
+after_switch
+grep -q '^Mercury Unit at ' after.txt || { cat out.txt; echo "NG: the profile was not used"; exit 1; }
+# alpha から pix68k.cfg に戻る
+prof --profile alpha --press menu,16,16,16,enter,enter,up,enter,down,enter
+want 'restarting with pix68k.cfg'
+after_switch
+grep -q '^Mercury Unit at ' after.txt && { cat out.txt; echo "NG: still using the profile"; exit 1; }
+# コマンドラインの指定は、切り替えたあとも組み合わせより優先する
+prof --mercury --profile alpha --press menu,16,16,16,enter,enter,up,enter,down,enter
+after_switch
+grep -q '^Mercury Unit at ' after.txt || { cat out.txt; echo "NG: the switch dropped --mercury"; exit 1; }
+# 切り替えは設定を保存しない
+[ "$(cat prof/pix68k.cfg)" = '# base' ] || { echo "NG: pix68k.cfg was written"; cat prof/pix68k.cfg; exit 1; }
 echo OK
