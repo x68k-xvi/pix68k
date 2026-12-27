@@ -137,7 +137,7 @@ $opts = @(
     # ネットワーク(Neptune-X)
 #   '--neptune'                               # ネットワークボード Neptune-X(NE2000互換、$ECE000)をつなぐ
 #   '--no-neptune'                            # Neptune-X を外す
-#   '--neptune-link', 'echo'                  # フレームの送受信の先。echo(既定)、loopback、pcap:IF、tap:NAME。--neptuneも付けたことになる
+#   '--neptune-link', 'echo'                  # フレームの送受信の先。echo(既定)、loopback、pcap:IF、tap:NAME、nat(準備なしで外へ接続できる)。--neptuneも付けたことになる
 #   '--neptune-mac',  '02:68:6b:00:00:01'     # ボードの MAC アドレス(既定 02:68:6b:00:00:01)
 
     # RS-232C
