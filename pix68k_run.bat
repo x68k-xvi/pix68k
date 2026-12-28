@@ -54,6 +54,7 @@ $opts = @(
 
     # SRAM系
     '--sram',         'sram.dat'    # SRAMの保存先。起動時に読み、書き換えられていたら終了時に書く
+#   '--sram-dir',     'sram'        # SRAMの保存先のフォルダ(先に作っておく)。ファイル名はCPUごとに sram.dat / sram30.dat / sram060.dat。--sram の指定があればそちらが優先なので、使うときは --sram の行を無効にする
 #   '--no-sram'                     # SRAMのファイルを読み書きしない
 #   '--boot-warn'                   # SRAMからの起動と、FD のブートセクタの書き換えを知らせる(既定)。設定ファイルの boot_warn=off を打ち消す
 #   '--no-boot-warn'                # SRAMからの起動と、FD のブートセクタの書き換えを知らせない
