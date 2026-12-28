@@ -1071,6 +1071,10 @@ if(PIX68K_LIBRETRO)
   target_link_libraries(pix68k_libretro PRIVATE x68k Threads::Threads)
   set_target_properties(pix68k_libretro PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON)
+  if(WIN32)
+    # RetroArch のフォルダにある libstdc++-6.dll などを読み込まないように静的にリンクする
+    target_link_options(pix68k_libretro PRIVATE -static-libgcc -static-libstdc++ -static)
+  endif()
   if(UNIX)
     # 1 往復も進まなければ、試験が 10〜20 秒で知らせる (tests/libretro/worker_stress.h)。TIMEOUT はその外側の保険
     add_executable(libretro_audio_worker_test tests/libretro/audio_worker_test.cpp libretro/audio_worker.cpp)
