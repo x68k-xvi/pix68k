@@ -812,12 +812,13 @@ void request(x68k::Machine& m, uint32_t req, uint8_t cmd, uint8_t attr, uint32_t
     poke32(m, req + 0x16, fcb);
 }
 
-void testWindrvFrom68000(int cpu) {
-    printf("windrv: driven by %d code at $E9F000 / $E9F001\n", cpu);
+void testWindrvFrom68000(int cpu, bool yac = false) {
+    printf("windrv: driven by %d code at $E9F000 / $E9F001%s\n", cpu, (yac) ? " (yac68k)" : "");
     x68k::Config config;
     if (cpu != 68000) {
         if (!x68k::Config::has020()) return;
         config.setCpu(cpu);
+        if (yac) config.setCpu32Core(x68k::Config::Cpu32Core::YAC);
     }
     Rom rom;
     rom.code({
@@ -1032,6 +1033,7 @@ int main() {
     testHostName();
     testWindrvFrom68000(68000);
     testWindrvFrom68000(68030);
+    testWindrvFrom68000(68030, true);
     testWindrvAbsent();
     testWindrvRequests();
     return finish();

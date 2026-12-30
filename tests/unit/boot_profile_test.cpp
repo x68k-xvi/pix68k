@@ -1,5 +1,6 @@
 // src/platform/boot_profile.h のテスト: 名前の取り出し、題、pix68k.cfg との重ね方、保存の振り分け、一覧、
 // 前回の選択 (profile.sel)、起動時のメニューの操作と描画、autotype (platform/key_type.h の AutoTyper)
+#include "../../baremetal/hdmi_mode.h"
 #include "platform/boot_profile.h"
 #include "platform/key_type.h"
 #include "platform/net_http.h"
@@ -174,6 +175,32 @@ bool same(const ConfigText& t, const char* want) {
     return ok;
 }
 
+// hdmi_mode= をどこにも書いていないとき: モードを選ばず、設定を保存しても行が増えない
+void testHdmiModeUnset() {
+    ConfigText base, profile;
+    load(base, "clock = 10\nnet = on\n");
+    load(profile, "clock = 16\n");
+    Settings s, saved;
+    const auto warn = [](bool, const char*, const char*, SettingResult) {};
+    const auto bad = [](bool, const char*) {};
+    char text[32];
+    const bool written = base.get("hdmi_mode", text, sizeof text);
+    CHECK_EQ(written, false);
+    readProfileSettings(base, nullptr, s, false, warn, bad);
+    const int mode = s.hdmiMode;
+    CHECK_EQ(mode, 0);
+    readProfileSettings(base, &profile, s, false, warn, bad);
+    CHECK_EQ(hdmiChooseMode(written, mode, s.hdmiMode), 0);
+    saved = s;
+    s.clockMHz = 10;
+    s.net = 0;
+    bool changedBase = false, changedProfile = false;
+    CHECK_EQ(writeProfileSettings(base, profile, s, saved, changedBase, changedProfile), true);
+    CHECK_EQ(changedBase && changedProfile, true); // ほかの項目は、それぞれのファイルに書く
+    CHECK_EQ(base.get("hdmi_mode", text, sizeof text), false);
+    CHECK_EQ(profile.get("hdmi_mode", text, sizeof text), false);
+}
+
 // sram= と sram_dir=: pix68k.cfg の指定は組み合わせでも使い、組み合わせの指定が勝つ
 void testSramKeys() {
     printf("sram and sram_dir\n");
@@ -205,7 +232,7 @@ void testSramKeys() {
 void testMerge() {
     ConfigText base, prof;
     load(base, "# 共通\nfd0 = HUMAN302.XDF\nclock = 10\nnet = on\nnet_token = secret\nkeyboard = pi400jp\n"
-               "video_scale = off\nvideo_filter = curve,mask\nautotype = dir\\n\nprofile_wait = 3\nbluetooth = on\nbogus = 1\n");
+               "video_scale = off\nvideo_filter = curve,mask\nautotype = dir\\n\nprofile_wait = 3\nbluetooth = on\nhdmi_mode = 3840x1600\nbogus = 1\n");
     load(prof, "# x68060\ncpu = 68060\nsc0 = CBXNEW.HDS\nclock = 75\nvideo_scale = integer\nautotype = cbx68p 0 30\\n\n");
     int warnBase = 0, warnProf = 0;
     auto warn = [&](bool fromProfile, const char*, const char*, SettingResult) { (fromProfile ? warnProf : warnBase)++; };
@@ -238,6 +265,7 @@ void testMerge() {
     CHECK_EQ(s.videoScale, (int)VIDEO_SCALE_INTEGER); // 組み合わせに書けば、そちらが勝つ
     CHECK_EQ(s.videoFilter, (int)(CRT_CURVE | CRT_MASK)); // video_filter= も画面の出し方なので共通の項目
     CHECK_EQ(s.profileWait, 3);
+    CHECK_EQ(strcmp(settings_detail::kHdmiModeChoices[s.hdmiMode], "3840x1600"), 0); // モニターで決まるので共通の項目
     CHECK_EQ(s.bluetooth, 1); // Bluetooth はその Pi のチップと登録したパッドで決まるので、共通の項目
     CHECK_EQ(strcmp(s.autotype, "cbx68p 0 30\\n"), 0); // autotype は組み合わせのもの
     // 組み合わせに autotype がなければ、pix68k.cfg の autotype は打たない
@@ -662,7 +690,7 @@ void testEveryKeyAfterUnknown() {
             set = !sameSetting(s, unset, k);
         };
         if (k.kind == SettingKey::PATH) {
-            attempt("X.XDF"), attempt("scsi0"), attempt("hd0"), attempt("fd0"), attempt("1234:5678");
+            attempt("X.XDF"), attempt("scsi0"), attempt("hd0"), attempt("fd0"), attempt("1234:5678"), attempt("none");
         } else if (k.kind == SettingKey::INT) {
             for (int i = k.lo; i <= k.hi && !set; i++) formatDecimal(i, v, sizeof v), attempt(v);
         } else if (k.kind == SettingKey::ONOFF) {
@@ -1607,6 +1635,7 @@ int main() {
     testNames();
     testTitle();
     testTitleSjis();
+    testHdmiModeUnset();
     testMerge();
     testWriteSplit();
     testWriteProfileBom();

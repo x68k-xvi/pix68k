@@ -8,13 +8,18 @@
 #   6. 画面の出し方 (Display のページの Scale、Scale up、Scale down、Scanlines、Mask) を変えて保存する。ホスト版では、前の crt= も scanline= も
 #      保存時に残す (crt= は知らせて無視し、scanline= は v0.1.0 のホスト版と同じく読まない)
 #   7. 音を鳴らしたまま変えるミキサー (Shift + F12): 開閉、音量だけの保存、X68000 が止まらないこと
-#   8. 起動の組み合わせ (System のページの Boot profile) を切り替える
-#   9. SRAM の保存先 (--sram、--sram-dir、sram=、sram_dir=)
-# 使い方: menu_test.sh <pix68k> [no-fpu-board] 。no-fpu-board は、数値演算プロセッサボードを外したビルド。ROM がなければ 77 (ctest の SKIP_RETURN_CODE)
+#   8. SRAM の保存先 (--sram、--sram-dir、sram=、sram_dir=)
+#   9. 起動の組み合わせ (System のページの Boot profile) を切り替える
+#  10. コマンドラインの指定、SRAM の保存先、起動の組み合わせを同時に使う
+# 使い方: menu_test.sh <pix68k> [IPLROM30.DAT] [no-fpu-board] 。IPLROM30.DAT がなければ ROM のディレクトリのものを使い、
+# それもなければ 68030 と 68060 で動かす試験を飛ばす (68000 だけのビルドでは空にして、いつも飛ばす)。no-fpu-board は、数値演算プロセッサボードを外したビルド。ROM がなければ 77 (ctest の SKIP_RETURN_CODE)
 set -eu
 PIX68K=$1
-FPU_BOARD=${2:-}
+IPL30=${2:-}
+FPU_BOARD=${3:-}
 ROM_DIR=${PIX68K_ROM_DIR:-$HOME/.cache/pix68k/rom}
+[ -z "$IPL30" ] || [ -f "$IPL30" ] || IPL30=$ROM_DIR/IPLROM30.DAT
+[ -f "$IPL30" ] || IPL30=
 [ -f "$ROM_DIR/IPLROM.DAT" ] || { echo "SKIP: no IPLROM.DAT"; exit 77; }
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -71,7 +76,7 @@ grep -qi 'cannot' out.txt && { cat out.txt; echo "NG: cannot load"; exit 1; }
 # 拡張ボード: System のページの Boards で Enter。そのページは FPU-board Mercury-Unit Neptune-X Back。FPU board と Mercury Unit を on に
 # する。Sound のページ (Sound-mixer MIDI-board (MIDI-out) Back) で MIDI board を on、MIDI out を mt32 (ホスト版は uart を飛ばすので、
 # sf2 から右に 2 回) にし、Esc で戻って保存し、Restart で作り直す
-# FPU board を外したビルド (第 2 引数が no-fpu-board) では、FPU board は off のままにして、ほかを同じに試す
+# FPU board を外したビルド (第 3 引数が no-fpu-board) では、FPU board は off のままにして、ほかを同じに試す
 fpu_on=right,
 [ "$FPU_BOARD" = no-fpu-board ] && fpu_on=
 run 200 "menu,16,16,16,enter,05,enter,${fpu_on}down,right,esc,esc,up,enter,down,right,down,right,right,esc,end,up,up,up,enter,end,up,enter"
@@ -192,6 +197,59 @@ printf '# Restart\n' > cli.cfg
 cli --mercury --press menu,end,up,enter
 [ "$(grep -c '^Mercury Unit at ' out.txt)" = 2 ] || { cat out.txt; echo "NG: Restart dropped --mercury"; exit 1; }
 
+# SRAM の保存先 (--sram、--sram-dir、sram=、sram_dir=)。新しい SRAM は IPL ROM が初期化するので、終了時に保存する
+mkdir sr sr/cfgdir sr/clidir sr/prdir
+sram_run() {
+  rm -f sr/*.dat sr/*/*.dat
+  "$PIX68K" -r "$ROM_DIR" --config sr/pix68k.cfg --no-wait --no-audio --frames 200 "$@" \
+    > out.txt 2>&1 || { cat out.txt; echo "NG: sram run"; exit 1; }
+}
+saved() { wantre "^SRAM saved: (.*/)?$1\$"; [ -f "$1" ] || { cat out.txt; echo "NG: no $1"; exit 1; }; }
+printf 'sram_dir=cfgdir\n' > sr/pix68k.cfg
+sram_run
+saved sr/cfgdir/sram.dat
+if [ -n "$IPL30" ]; then
+  sram_run --cpu 68030 --ipl "$IPL30"
+  saved sr/cfgdir/sram30.dat
+  sram_run --cpu 68060 --ipl "$IPL30"
+  saved sr/cfgdir/sram060.dat
+fi
+# ファイルの指定はディレクトリより強く、CPU が違っても同じファイル
+printf 'sram_dir=cfgdir\nsram=one.dat\n' > sr/pix68k.cfg
+sram_run
+saved sr/one.dat
+if [ -n "$IPL30" ]; then
+  sram_run --cpu 68030 --ipl "$IPL30"
+  saved sr/one.dat
+fi
+# コマンドラインは設定ファイルより強い。--sram は --sram-dir より強い (順は問わない)
+sram_run --sram-dir sr/clidir
+saved sr/clidir/sram.dat
+sram_run --sram sr/cli.dat --sram-dir sr/clidir
+saved sr/cli.dat
+# 組み合わせの sram_dir= は、pix68k.cfg の sram= より強い。pix68k.cfg の指定は組み合わせでも使う
+printf 'sram_dir=prdir\n' > sr/pix68k-dir.cfg
+printf 'clock=10\n' > sr/pix68k-other.cfg
+sram_run --profile dir
+saved sr/prdir/sram.dat
+sram_run --profile other
+saved sr/one.dat
+if [ -n "$IPL30" ]; then
+  printf 'cpu=68030\n' > sr/pix68k-cpu.cfg
+  sram_run --profile cpu --ipl "$IPL30"
+  saved sr/one.dat
+fi
+# --no-sram なら書かない
+sram_run --no-sram
+[ ! -e sr/one.dat ] || { cat out.txt; echo "NG: --no-sram wrote SRAM"; exit 1; }
+# Save settings は sram= と sram_dir= の行を変えず、--sram-dir の値を書かない
+rm sr/pix68k-*.cfg # 組み合わせがあると、System のページの項目がずれる (Boot profile)
+printf 'sram_dir=cfgdir\nsram=one.dat\n' > sr/pix68k.cfg
+sram_run --sram-dir sr/clidir --press-after 60 --press menu,16,16,16,enter,down,left,esc,end,up,up,up,enter,esc
+want 'menu: settings saved to '
+grep -q '^clock=10$' sr/pix68k.cfg || { cat out.txt sr/pix68k.cfg; echo "NG: clock not saved"; exit 1; }
+[ "$(grep sram sr/pix68k.cfg)" = "$(printf 'sram_dir=cfgdir\nsram=one.dat')" ] || { cat sr/pix68k.cfg; echo "NG: sram lines changed"; exit 1; }
+
 # 起動の組み合わせ: System のページの先頭の Boot profile で Enter。一覧は pix68k.cfg、alpha の順で、いまのものから始まる。
 # 選んで Enter を押すと確かめ (はじめは No) が出るので、下の Yes を選ぶ
 mkdir prof
@@ -218,53 +276,80 @@ grep -q '^Mercury Unit at ' after.txt || { cat out.txt; echo "NG: the switch dro
 # 切り替えは設定を保存しない
 [ "$(cat prof/pix68k.cfg)" = '# base' ] || { echo "NG: pix68k.cfg was written"; cat prof/pix68k.cfg; exit 1; }
 
-# SRAM の保存先 (--sram、--sram-dir、sram=、sram_dir=)。新しい SRAM は IPL ROM が初期化するので、終了時に保存する
-mkdir sr sr/cfgdir sr/clidir sr/prdir
-sram_run() {
-  rm -f sr/*.dat sr/*/*.dat
-  "$PIX68K" -r "$ROM_DIR" --config sr/pix68k.cfg --no-wait --no-audio --frames 200 "$@" \
-    > out.txt 2>&1 || { cat out.txt; echo "NG: sram run"; exit 1; }
+# ---- コマンドラインの指定、SRAM の保存先、起動の組み合わせを同時に使う
+mkdir mix mix/x mix/pd mix/r1 mix/r2
+mix() {
+  "$PIX68K" -r "$ROM_DIR" --config mix/pix68k.cfg --no-wait --no-audio --frames 200 --press-after 60 "$@" \
+    > out.txt 2>&1 || { cat out.txt; echo "NG: combined options"; exit 1; }
 }
-saved() { wantre "^SRAM saved: (.*/)?$1\$"; [ -f "$1" ] || { cat out.txt; echo "NG: no $1"; exit 1; }; }
-printf 'sram_dir=cfgdir\n' > sr/pix68k.cfg
-sram_run
-saved sr/cfgdir/sram.dat
-sram_run --cpu 68030
-saved sr/cfgdir/sram30.dat
-sram_run --cpu 68060
-saved sr/cfgdir/sram060.dat
-# ファイルの指定はディレクトリより強く、CPU が違っても同じファイル
-printf 'sram_dir=cfgdir\nsram=one.dat\n' > sr/pix68k.cfg
-sram_run --cpu 68030
-saved sr/one.dat
-# コマンドラインは設定ファイルより強い。--sram は --sram-dir より強い (順は問わない)
-sram_run --sram-dir sr/clidir
-saved sr/clidir/sram.dat
-sram_run --sram sr/cli.dat --sram-dir sr/clidir
-saved sr/cli.dat
-# 組み合わせの sram_dir= は、pix68k.cfg の sram= より強い。pix68k.cfg の指定は組み合わせでも使う
-printf 'sram_dir=prdir\n' > sr/pix68k-dir.cfg
-printf 'cpu=68030\n' > sr/pix68k-cpu.cfg
-sram_run --profile dir
-saved sr/prdir/sram.dat
-sram_run --profile cpu
-saved sr/one.dat
-# --no-sram なら書かない
-sram_run --no-sram
-[ ! -e sr/one.dat ] || { cat out.txt; echo "NG: --no-sram wrote SRAM"; exit 1; }
-# Save settings は sram= と sram_dir= の行を変えず、--sram-dir の値を書かない
-rm sr/pix68k-*.cfg # 組み合わせがあると、System のページの項目がずれる (Boot profile)
-printf 'sram_dir=cfgdir\nsram=one.dat\n' > sr/pix68k.cfg
-sram_run --sram-dir sr/clidir --press-after 60 --press menu,16,16,16,enter,down,left,esc,end,up,up,up,enter,esc
-want 'menu: settings saved to '
-grep -q '^clock=10$' sr/pix68k.cfg || { cat out.txt sr/pix68k.cfg; echo "NG: clock not saved"; exit 1; }
-[ "$(grep sram sr/pix68k.cfg)" = "$(printf 'sram_dir=cfgdir\nsram=one.dat')" ] || { cat sr/pix68k.cfg; echo "NG: sram lines changed"; exit 1; }
-# Boot profile で切り替えると、SRAM は切り替える前の保存先に書いてから、切り替えた先のものを使う
-mkdir sw sw/a sw/b
-printf 'sram_dir=a\n' > sw/pix68k.cfg
-printf 'sram_dir=b\n' > sw/pix68k-alpha.cfg
-"$PIX68K" -r "$ROM_DIR" --config sw/pix68k.cfg --no-wait --no-audio --frames 200 --press-after 60 \
-  --press menu,16,16,16,enter,enter,down,enter,down,enter > out.txt 2>&1 || { cat out.txt; echo "NG: sram switch"; exit 1; }
+same() { [ "$(cat "$1")" = "$(printf "$2")" ] || { cat out.txt; echo "NG: $1"; cat "$1"; exit 1; }; }
+base='sram=one.dat\nclock=16\nosd=off'
+alpha='sram_dir=pd\nclock=24\nmercury=on\nmercury_rhythm=r2'
+printf "$base\n" > mix/pix68k.cfg
+printf "$alpha\n" > mix/pix68k-alpha.cfg
+# --sram-dir は、組み合わせを替えたあとも、pix68k.cfg の sram= と組み合わせの sram_dir= より強い。切り替えではファイルを書かない
+mix --sram-dir mix/x --press menu,16,16,16,enter,enter,down,enter,down,enter
 want 'restarting with profile alpha'
-[ -f sw/a/sram.dat ] && [ -f sw/b/sram.dat ] || { cat out.txt; echo "NG: SRAM not saved for both profiles"; exit 1; }
+[ "$(grep -cE '^SRAM saved: (.*/)?mix/x/sram\.dat$' out.txt)" -ge 1 ] || { cat out.txt; echo "NG: --sram-dir with a profile"; exit 1; }
+[ ! -e mix/one.dat ] && [ ! -e mix/pd/sram.dat ] || { cat out.txt; echo "NG: SRAM went to the settings file's place"; exit 1; }
+same mix/pix68k.cfg "$base"
+same mix/pix68k-alpha.cfg "$alpha"
+# 組み合わせで動かし、RAM だけを変えて保存する。--clock と --sram-dir の値は、どちらのファイルにも書かない
+mix --sram-dir mix/x --clock 10 --profile alpha --press menu,16,16,16,enter,down,down,down,right,esc,end,up,up,up,enter,esc
+want 'menu: settings saved to '
+same mix/pix68k.cfg "$base"
+same mix/pix68k-alpha.cfg "$alpha\nram=5"
+# --sram-dir がなければ、組み合わせの sram_dir= になる
+mix --press menu,16,16,16,enter,enter,down,enter,down,enter
+wantre '^SRAM saved: (.*/)?mix/one\.dat$'
+wantre '^SRAM saved: (.*/)?mix/pd/sram\.dat$'
+# リズムの音のディレクトリが違う組み合わせに替えたら、読み直す
+printf 'mercury=on\nmercury_rhythm=r1\n' > mix/pix68k.cfg
+mix --no-sram --press menu,16,16,16,enter,enter,down,enter,down,enter
+wantre '^Mercury Unit: no rhythm sounds .*/mix/r1\)$'
+wantre '^Mercury Unit: no rhythm sounds .*/mix/r2\)$'
+
+# 設定のパスは 127 バイトまでなので、絶対パスにすると入りきらないことがある。Restart しても、同じパスから読む
+long=$(printf 'd%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20)
+long=$long$long$long$long/$long$long$long$long
+mkdir -p "$long"
+printf 'midi=on\nmidi_out=sc55\nmidi_sc55=r\n' > "$long/pix68k.cfg"
+printf '# base\n' > short.cfg
+restart_midi() {
+  "$PIX68K" -r "$ROM_DIR" "$@" --no-sram --no-wait --wav midi.wav --frames 200 --press-after 60 --press menu,end,up,enter \
+    > out.txt 2>&1 || { cat out.txt; echo "NG: Restart with a long path"; exit 1; }
+  [ "$(grep -c "^midi: .*/$long/r: no " out.txt)" = 2 ] || { cat out.txt; echo "NG: Restart changed the long path"; exit 1; }
+}
+restart_midi --config "$long/pix68k.cfg"
+restart_midi --config short.cfg --midi --midi-out sc55 --midi-sc55 "$long/r"
+# 相対パスなら入り、絶対パスにすると入りきらないディスクのイメージも同じ (設定ファイルが、今のディレクトリにあるときと、
+# ほかにあるとき)
+rel=$(printf 'r%.0s' 1 2 3 4 5 6 7 8 9 10 11)
+rel=$rel$rel$rel$rel$rel$rel$rel$rel$rel$rel
+mkdir "$rel"
+dd if=/dev/zero of="$rel/a.hdf" bs=1024 count=10240 2>/dev/null
+cp "$rel/a.hdf" "$rel/b.hds"
+dd if=/dev/zero of="$rel/c.iso" bs=2048 count=32 2>/dev/null
+restart_images() {
+  files=$1
+  shift
+  for c in short.cfg mix/pix68k.cfg; do
+    "$PIX68K" -r "$ROM_DIR" --config $c --read-only --no-sram --no-wait --no-audio --frames 200 --press-after 60 \
+      --press menu,end,up,enter "$@" > out.txt 2>&1 || { cat out.txt; echo "NG: Restart with long image paths"; exit 1; }
+    for f in $files; do
+      [ "$(grep -cE "^S[AC]SI ID [0-9]( \(built-in\))?: $rel/$f \(" out.txt)" = 2 ] || { cat out.txt; echo "NG: Restart changed the path of $f"; exit 1; }
+    done
+  done
+}
+restart_images a.hdf -h "$rel/a.hdf"
+
+if [ -n "$IPL30" ]; then
+  # SCSI と CD-ROM は、X68030 の内蔵 SCSI につなぐ
+  restart_images "b.hds c.iso" --cpu 68030 --ipl "$IPL30" --sc 0 "$rel/b.hds" --cd "$rel/c.iso"
+  # cpu=68030 では clock= を使わないが、メニューには設定ファイルの値を出す。68000 にして → を押すと 24 から 10 になる
+  printf 'cpu=68030\nclock=24\n' > cpu.cfg
+  "$PIX68K" -r "$ROM_DIR" --ipl "$IPL30" --config cpu.cfg --no-sram --no-wait --no-audio --frames 200 --press-after 60 \
+    --press menu,16,16,16,enter,left,down,right,esc,end,up,up,up,enter,esc > out.txt 2>&1 || { cat out.txt; echo "NG: cpu run"; exit 1; }
+  same cpu.cfg 'cpu=68000\nclock=10'
+fi
 echo OK

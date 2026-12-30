@@ -46,6 +46,9 @@ public:
     HostNat(const HostNat&) = delete;
     HostNat& operator=(const HostNat&) = delete;
 
+    // ソケットを使えるようにできなければ、その理由の番号 (Windows の WSAStartup() の答え)。使えるなら 0
+    int startError() const;
+
     void send(const uint8_t* frame, int len) override;
     int receive(uint8_t* buf, int cap) override;
 

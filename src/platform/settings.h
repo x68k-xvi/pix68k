@@ -97,6 +97,38 @@ inline bool parseSramBoot(const char* s, bool scsiEx, int32_t& device, uint32_t&
     return true;
 }
 
+// cpu060_wait= の値 (yac68k の 68060 のバスの時間)。estimate (推定の値。空も同じ) か none (どこも最短) か、ns の値 7 つを
+// , で区切ったもの: 本体のメモリの読み、書き、ラインの 2 本目から、ローカルメモリの読み、書き、ラインの 2 本目から、VRAM
+// (x68k::Config::Wait060 の順。0 から 2000)
+inline bool parseCpu060Wait(const char* s, x68k::Config::Wait060& w) {
+    if (*s == 0 || strcmp(s, "estimate") == 0) {
+        w = x68k::Config::WAIT060_ESTIMATE;
+        return true;
+    }
+    if (strcmp(s, "none") == 0) {
+        w = x68k::Config::WAIT060_NONE;
+        return true;
+    }
+    int v[7];
+    for (int i = 0; i < 7; i++) {
+        if (*s < '0' || *s > '9') return false;
+        v[i] = 0;
+        for (; *s >= '0' && *s <= '9'; s++) {
+            v[i] = v[i] * 10 + (*s - '0');
+            if (v[i] > 2000) return false;
+        }
+        if (*s != (i < 6 ? ',' : 0)) return false;
+        if (i < 6) s++;
+    }
+    w = x68k::Config::Wait060{v[0], v[1], v[2], v[3], v[4], v[5], v[6]};
+    return true;
+}
+inline void cpu060WaitToConfig(const char* s, x68k::Config& c) { // 読めない値は estimate
+    x68k::Config::Wait060 w = x68k::Config::WAIT060_ESTIMATE;
+    parseCpu060Wait(s, w);
+    c.setWait060(w);
+}
+
 // sram_boot= の値が scsiN か (大文字と小文字は区別しない)。scsiN は SCSI の装置から起動するので、外付け SCSI ボードも
 // 内蔵 SCSI (X68030、060turbo) もない構成 (68000 で scsi_ex=off) では使えない (sramBootUsable())
 inline bool sramBootIsScsi(const char* s) {
@@ -127,6 +159,8 @@ struct Settings {
     char hd0[PATH_SIZE] = {};   // hd0= (SASI ID 0)
     int clockMHz = 16;          // clock= (68000 では 10、16、24、68060 では 25 から 196。clockFor() が CPU に合わせて読む)
     int fpu030 = 1;             // fpu030= (off なら X68030 から 68882 を外す。68030 の MMU はそのまま)
+    int cpu32Core = 0;          // cpu32_core= (68030 / 68060 のコア。0 prev = 前のコア、1 yac68k。#723 で比べる間だけ)
+    char cpu060Wait[PATH_SIZE] = {}; // cpu060_wait= (yac68k の 68060 のバスの時間。空なら estimate。parseCpu060Wait())
     int cpu = 68000;            // cpu= (68000、68030、68060)
     int ramMB = 4;              // ram= (本体のメモリ、1..12)
     int highMemMB = 0;          // high_mem= (X68030 のハイメモリ)
@@ -241,6 +275,9 @@ struct Settings {
     // hdmi_rate= (ベアメタル版の Pi 2〜5。#504、#503)。1 auto なら、動いている最中に HDMI の周期を X68000 の画面モードの
     // 周期 (31kHz は 55.46Hz、15kHz は 61.46Hz) に切り替える (platform/hdmi_rate.h)。0 off (既定)
     int hdmiRate = 0;
+    // hdmi_mode= (ベアメタル版の Pi 5 だけ)。横に広いモニターに、ファームウェアが選ばない解像度で出す
+    // (baremetal/hdmi_mode.cpp)。0 off (既定。ファームウェアのまま)、ほかは kHdmiModeChoices の番号
+    int hdmiMode = 0;
     // 起動の組み合わせ (platform/boot_profile.h)
     char autotype[PATH_SIZE] = {}; // autotype= (X68000 を動かし始めて autotype_wait= 秒たったら打つ文字列。/type と同じエスケープ)
     int autotypeWait = 10;      // autotype_wait= (秒)
@@ -290,6 +327,8 @@ struct Settings {
     // speed060= はクロックに読み替えるので、Config::speed060 は既定の 100 のまま
     void toConfig(x68k::Config& c) const {
         c.setCpu(cpu);
+        c.setCpu32Core((x68k::Config::Cpu32Core)cpu32Core);
+        cpu060WaitToConfig(cpu060Wait, c);
         c.fpu030 = fpu030 != 0;
         c.setClockMHz(effectiveClockMHz());
         c.setBusSyncSprite(busSyncSprite != 0);
@@ -340,6 +379,8 @@ static const char* const kOsdChoices[] = {"off", "on", "fps", nullptr};
 static const int kOsdValues[] = {0, 2, 1};
 static const char* const kHdmiRateChoices[] = {"off", "auto", nullptr};
 static const int kHdmiRateValues[] = {0, 1};
+static const char* const kHdmiModeChoices[] = {"off", "2560x1080", "2880x1200", "3840x1600", nullptr};
+static const int kHdmiModeValues[] = {0, 1, 2, 3};
 // fpu_board= は on / off のほか、2 で 2 枚目のボード ($E9E080) もつなぐ。1 と 0 も受け付ける (書くときは on / off)
 static const char* const kFpuBoardChoices[] = {"off", "on", "2", "0", "1", nullptr};
 static const int kFpuBoardValues[] = {0, 1, 2, 0, 1};
@@ -359,6 +400,8 @@ static const int kStereoValues[] = {0, 1};
 // sprite_ram= はスプライトのメモリの量。32k が改造なし (0)、64k が増設した本体 (1)
 static const char* const kSpriteRamChoices[] = {"32k", "64k", nullptr};
 static const int kSpriteRamValues[] = {0, 1};
+static const char* const kCpu32CoreChoices[] = {"prev", "yac68k", nullptr};
+static const int kCpu32CoreValues[] = {(int)x68k::Config::Cpu32Core::PREV, (int)x68k::Config::Cpu32Core::YAC};
 } // namespace settings_detail
 
 #define PIX68K_OFF(m) offsetof(Settings, m)
@@ -406,6 +449,8 @@ static const SettingKey kSettingKeys[] = {
     {"cd",           SettingKey::PATH,   PIX68K_OFF(cd),              0, 0,   nullptr, nullptr, nullptr,                                                          true,  true},
     {"cd_id",        SettingKey::INT,    PIX68K_OFF(cdId),            0, 6,   nullptr, nullptr, nullptr,                                                          true,  true},
     {"fpu030",       SettingKey::ONOFF,  PIX68K_OFF(fpu030),          0, 1,   nullptr, nullptr, nullptr, true, true},
+    {"cpu32_core",   SettingKey::CHOICE, PIX68K_OFF(cpu32Core),       0, 0,   nullptr, settings_detail::kCpu32CoreChoices, settings_detail::kCpu32CoreValues,       true,  true},
+    {"cpu060_wait",  SettingKey::PATH,   PIX68K_OFF(cpu060Wait),      0, 0,   nullptr, nullptr, nullptr,                                                          true,  true},
     {"windrv",       SettingKey::PATH,   PIX68K_OFF(windrv),          0, 0,   nullptr, nullptr, nullptr,                                                          true,  true},
     {"windrv_readonly", SettingKey::ONOFF, PIX68K_OFF(windrvReadOnly), 0, 1,   nullptr, nullptr, nullptr,                                                          true,  true},
     {"fpu_board",    SettingKey::CHOICE, PIX68K_OFF(fpuBoard),        0, 0,   nullptr, settings_detail::kFpuBoardChoices, settings_detail::kFpuBoardValues,       true,  true},
@@ -467,6 +512,7 @@ static const SettingKey kSettingKeys[] = {
     {"usb_audio",    SettingKey::ONOFF,  PIX68K_OFF(usbAudio),        0, 1,   nullptr, nullptr, nullptr,                                                          false, false},
     {"vsync_lock",   SettingKey::ONOFF,  PIX68K_OFF(vsyncLock),       0, 1,   nullptr, nullptr, nullptr,                                                          true,  false},
     {"hdmi_rate",    SettingKey::CHOICE, PIX68K_OFF(hdmiRate),        0, 0,   nullptr, settings_detail::kHdmiRateChoices, settings_detail::kHdmiRateValues,       true,  false},
+    {"hdmi_mode",    SettingKey::CHOICE, PIX68K_OFF(hdmiMode),        0, 0,   nullptr, settings_detail::kHdmiModeChoices, settings_detail::kHdmiModeValues,       true,  false},
     {"autotype",     SettingKey::PATH,   PIX68K_OFF(autotype),        0, 0,   nullptr, nullptr, nullptr,                                                          true,  true},
     {"autotype_wait", SettingKey::INT,   PIX68K_OFF(autotypeWait),    0, 600, nullptr, nullptr, nullptr,                                                          true,  true},
     {"profile_wait", SettingKey::INT,    PIX68K_OFF(profileWait),     0, 60,  nullptr, nullptr, nullptr,                                                          true,  false},
@@ -703,6 +749,8 @@ inline SettingResult applyKnownSetting(Settings& s, const char* key, const char*
         int32_t device;
         uint32_t address;
         if (strcmp(key, "sram_boot") == 0 && !parseSramBoot(value, false, device, address)) return SettingResult::BAD_VALUE;
+        x68k::Config::Wait060 wait;
+        if (strcmp(key, "cpu060_wait") == 0 && !parseCpu060Wait(value, wait)) return SettingResult::BAD_VALUE;
         UsbDeviceSelect usb;
         if (strcmp(key, "midi_usb_device") == 0 && !parseUsbDeviceSelect(value, usb)) return SettingResult::BAD_VALUE;
         memcpy(p, value, n + 1);

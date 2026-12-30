@@ -192,7 +192,7 @@ std::unique_ptr<MediaImage> Media::loadImage(const std::string& name, bool hdf, 
         std::error_code ec;
         fs::path dir = toPath(saveDirectory) / "pix68k-media";
         fs::create_directories(dir, ec);
-        if (ec) { error = "cannot create disk save directory: " + fromPath(dir); return nullptr; }
+        if(ec) { error = "cannot create disk save directory: " + fromPath(dir); return nullptr; }
         image->savePath = fromPath(dir / copyName(image->path, image->data));
         bool exists = fs::exists(toPath(image->savePath), ec);
         if (ec) { error = "cannot inspect disk save copy: " + image->savePath; return nullptr; }
@@ -250,7 +250,7 @@ bool Media::load(const std::string& content, std::string& error) {
             line = line.substr(a, b - a + 1);
             if (paths.size() >= MAX_IMAGES) { error = "too many M3U images (maximum 64)"; return false; }
             auto path = toPath(line);
-            if (path.is_relative() && !mountedPath(line)) path = toPath(absolutePath(content)).parent_path() / path;
+            if(path.is_relative() && !mountedPath(line)) path = toPath(absolutePath(content)).parent_path() / path;
             paths.push_back(absolutePath(fromPath(path)));
         }
         if (paths.empty()) { error = "empty M3U playlist"; return false; }

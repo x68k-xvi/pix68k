@@ -41,13 +41,13 @@ using PollFd = WSAPOLLFD;
 constexpr int kShutdownWrite = SD_SEND;
 // Winsock は WSAStartup() してから使う (数を数えるので、いくつあってもよい)
 struct NetInit {
-    bool ok;
+    int error; // WSAStartup() の答え (0 なら使える)
     NetInit() {
         WSADATA d;
-        ok = WSAStartup(MAKEWORD(2, 2), &d) == 0;
+        error = WSAStartup(MAKEWORD(2, 2), &d);
     }
     ~NetInit() {
-        if (ok) WSACleanup();
+        if (!error) WSACleanup();
     }
 };
 void closeSocket(Socket s) { closesocket(s); }
@@ -86,7 +86,9 @@ using Socket = int;
 const Socket kNoSocket = -1;
 using PollFd = pollfd;
 constexpr int kShutdownWrite = SHUT_WR;
-struct NetInit {};
+struct NetInit {
+    int error = 0;
+};
 #ifdef MSG_NOSIGNAL
 constexpr int kSendFlags = MSG_NOSIGNAL; // Linux: 切れた相手に送っても SIGPIPE を出さない
 #else
@@ -1091,6 +1093,8 @@ HostNat::HostNat(const Config& config) : impl_(new Impl) {
 }
 
 HostNat::~HostNat() { delete impl_; }
+
+int HostNat::startError() const { return impl_->net.error; }
 
 void HostNat::send(const uint8_t* f, int len) {
     if (len < MIN_FRAME || len > MAX_FRAME) return;

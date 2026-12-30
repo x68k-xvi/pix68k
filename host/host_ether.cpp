@@ -390,7 +390,13 @@ void hostEtherDropConnections(x68k::EtherLink* link) {
 
 x68k::EtherLink* openHostEtherLink(const char* spec, const uint8_t mac[6], char* err, size_t errSize) {
     if (isHostNatLink(spec)) {
+        sNat = nullptr;
         HostNat* nat = new HostNat;
+        if (const int e = nat->startError()) {
+            snprintf(err, errSize, "nat: cannot start Winsock (error %d)", e);
+            delete nat;
+            return nullptr;
+        }
         sNat = nat;
         const uint32_t dns = nat->dnsAddr();
         if (dns)
