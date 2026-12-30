@@ -381,7 +381,7 @@ public:
     // モニタの枠 (cz-600de、cz-600db) はホスト版では使わない (起動するときにログで知らせる)
     void setVideo(int scale, int filter) {
         scale_ = scale;
-        arcadeCrt_ = platform::kArcadeCrtOnHost && (filter & platform::CRT_ARCADE) != 0;
+        arcadeCrt_ = platform::arcadeCrtOnHost() && (filter & platform::CRT_ARCADE) != 0;
         crt_ = arcadeCrt_ ? 0 : filter & platform::CRT_EFFECT_BITS; // arcade_crt とほかの効果は一緒に掛けない
     }
     // 拡大と縮小の補間の仕方 (scale_up= と scale_down= の platform::Resample)。次の present() から使う
@@ -3356,7 +3356,7 @@ public:
     x68k::Sound::Levels mixerLevels_ = {}; // ミキサーがまだ取っていない分
     // ホスト版はどの組み合わせも選べる (CRT_ARCADE は、計算が間に合う CPU 向けのビルドだけ)
     bool hasVideo() const override { return true; }
-    bool hasArcadeCrt() const override { return platform::kArcadeCrtOnHost; }
+    bool hasArcadeCrt() const override { return platform::arcadeCrtOnHost(); }
     void videoChanged(int scale, int filter) override {
         opt_.videoScale = scale;
         opt_.videoFilter = filter;
@@ -3941,8 +3941,8 @@ int runMachine(Options& opt) {
     uint32_t* overlay = (uint32_t*)calloc((size_t)kMenuWidth * kMenuHeight, 4);
     SdlVideo* video = new SdlVideo;
     // 設定は残し (保存しても消さない)、掛けない (SdlVideo::setVideo())
-    if (!platform::kArcadeCrtOnHost && (opt.videoFilter & platform::CRT_ARCADE) != 0)
-        fprintf(stderr, "video_filter=" PIX68K_ARCADE_CRT_VALUE ": too slow on this CPU; ignored\n");
+    if (!platform::arcadeCrtOnHost() && (opt.videoFilter & platform::CRT_ARCADE) != 0)
+        fprintf(stderr, "video_filter=" PIX68K_ARCADE_CRT_VALUE ": too slow on this CPU (needs AVX2 or FP16); ignored\n");
     // stereo=sbs (#541): 左右の目の絵を並べた絵 (1 行 kStereoPitch 画素)。並べないフレームは screen をそのまま出す
     static constexpr int kStereoPitch = 2048;
     bool stereoOn = opt.stereo == platform::STEREO_SBS;
