@@ -76,6 +76,8 @@ $opts = @(
 #   '--clock', '25'                 # 25 で固定
 #   '--cpu',   '68060'              # MPU68060 IPL ROMはIPLROM060.DAT/SRAMはsram060.datを使用する。ROM30_060.DATがあれば使用する
 #   '--clock', '100'                # 68060は25～196MHzまで指定可能(既定50。実機の060turboは50)。本体のバス(25MHz)の時間は変わらない
+#   '--cpu32-core',  'yac68k'       # 68030/68060のCPUコア。prev(既定)か yac68k。yac68kで保存したステートは prev では読めない
+#   '--cpu060-wait', 'estimate'     # --cpu32-core yac68k の68060のバスの時間。estimate(既定)、none、nsの値7つを , で区切ったもの(docs/yac68k-cpu32.md)
 
     # 速度追加設定
 #   '--max-speed'               # CPU(68000/68030/68060)の命令を、実時間に間に合う範囲で一番速く動かす
@@ -158,6 +160,7 @@ $opts = @(
 #   '--fullscreen'                            # 枠なしのフルスクリーンで起動する。実行中は Alt+Enter で切り替える
 #   '--video-scale',   'aspect'               # 拡大の仕方。off(1倍)、integer(整数倍)、aspect(4:3で高さいっぱい。既定)、full(画面全体)
 #   '--video-filter',  'scanline,mask'        # ブラウン管のように見せる効果。none か scanline、curve、mask を , で並べる
+#   '--video-filter',  'arcade_crt'           # アーケードのモニタのように見せる効果(AVX2のあるCPUだけ)。scanline などとは並べず、単独で指定する
 #   '--scale-up',      'sharp'                # 拡大して出すときの補間。nearest(最近傍)、linear(バイリニア)、sharp(最近傍で整数倍に広げてからバイリニア。既定)
 #   '--scale-down',    'area'                 # 縮小して出すときの補間。nearest、linear、area(CPUの面積平均。既定)
 #   '--osd',           'on'                   # 画面の右上に fps などを出す。on(既定。余白に入るときだけ)、fps(入らなければ画面に重ねる)、off
