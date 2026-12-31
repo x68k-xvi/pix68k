@@ -161,6 +161,7 @@ $opts = @(
 #   '--video-scale',   'aspect'               # 拡大の仕方。off(1倍)、integer(整数倍)、aspect(4:3で高さいっぱい。既定)、full(画面全体)
 #   '--video-filter',  'scanline,mask'        # ブラウン管のように見せる効果。none か scanline、curve、mask を , で並べる
 #   '--video-filter',  'arcade_crt'           # アーケードのモニタのように見せる効果(AVX2のあるCPUだけ)。scanline などとは並べず、単独で指定する
+#   '--arcade-crt-glow', 'normal'             # --video-filter arcade_crt の、明るい所のまわりに広がる光の強さ。normal(既定) or strong
 #   '--scale-up',      'sharp'                # 拡大して出すときの補間。nearest(最近傍)、linear(バイリニア)、sharp(最近傍で整数倍に広げてからバイリニア。既定)
 #   '--scale-down',    'area'                 # 縮小して出すときの補間。nearest、linear、area(CPUの面積平均。既定)
 #   '--osd',           'on'                   # 画面の右上に fps などを出す。on(既定。余白に入るときだけ)、fps(入らなければ画面に重ねる)、off
@@ -190,6 +191,7 @@ $opts = @(
 #   '--message-dump', 'message.ppm'           # --message の字の絵(1倍)を PPM で書き出す
 #   '--press',        'menu,down,enter'       # --press-after 回(既定60)回ってから、キーを2回に1つずつ押して離す。shift+ を前に付けると左 Shift を押しながら
 #   '--press-after',  '60'                    # --press を始めるまでの回数
+#   '--pad-press',    '20:back,60:back+start,70:-' # 試験用。仮想のゲームパッドをつなぎ、「回:ボタン」のとおりに押す
 #   '--hold-key',     'e3:100'                # N 回めから、usage が U(16進)のキーを押したままにする。U:N。e3 は OPT.1
 #   '--cyber-test',   '1:128,128,128,0'       # サイバースティックにしたポートの軸(0-255)とボタン(16進)をこの値に固定する。P:Y,X,T,B
 
