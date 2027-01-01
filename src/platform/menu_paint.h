@@ -57,7 +57,7 @@ inline MenuIcon menuIconFor(int item) {
     case M::I_RAM: case M::I_HIGH_MEM: case M::I_LOCAL_MEM: case M::I_SPRITE_RAM: return MenuIcon::MEMORY;
     case M::I_MAX_SPEED: return MenuIcon::SPEED;
     case M::I_JOYSTICK: case M::I_JOY1: case M::I_JOY2: case M::I_PAD_SETUP: return MenuIcon::JOYSTICK;
-    case M::I_CYBER_SWAP: case M::I_CYBER_INVERT_Y: case M::I_CURSOR_NUMPAD: return MenuIcon::SWAP;
+    case M::I_CYBER_SWAP: case M::I_CYBER_INVERT_Y: case M::I_CURSOR_NUMPAD: case M::I_JOY_MENU_OK: return MenuIcon::SWAP;
     case M::I_BOARDS: case M::I_FPU_BOARD: case M::I_MERCURY: case M::I_NEPTUNE: case M::I_MIDI: return MenuIcon::BOARD;
     case M::I_DISPLAY: case M::I_SCALE: case M::I_SCALE_UP: case M::I_SCALE_DOWN: return MenuIcon::MONITOR;
     case M::I_SCANLINE: return MenuIcon::SCANLINE;
