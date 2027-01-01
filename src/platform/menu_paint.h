@@ -707,8 +707,9 @@ private:
     void hints(const Menu::View& v, int x, int y, int h, int right) {
         const bool items = v.kind == Menu::View::ITEMS, name = v.kind == Menu::View::NAME;
         // キーの名前は、最後に使った機器に合わせる
-        const char* ok = v.guide == MENU_GUIDE_PAD ? "A" : v.guide == MENU_GUIDE_PAD_SONY ? "\xe2\x97\x8b" : "Enter"; // ○
-        const char* back = v.guide == MENU_GUIDE_PAD ? "B" : v.guide == MENU_GUIDE_PAD_SONY ? "\xc3\x97" : "Esc";     // ×
+        const bool cross = v.guide == MENU_GUIDE_PAD_SONY_CROSS;
+        const char* ok = v.guide == MENU_GUIDE_PAD ? "A" : v.guide == MENU_GUIDE_PAD_SONY ? "\xe2\x97\x8b" : cross ? "\xc3\x97" : "Enter"; // ○、×
+        const char* back = v.guide == MENU_GUIDE_PAD ? "B" : v.guide == MENU_GUIDE_PAD_SONY ? "\xc3\x97" : cross ? "\xe2\x97\x8b" : "Esc";  // ×、○
         const char* esc = items && v.page == Menu::MAIN ? "Close" : "Back";
         const bool letters = v.kind == Menu::View::FILES && v.guide == MENU_GUIDE_KEYBOARD;
         // 幅が足りなければ、「Select」から省く

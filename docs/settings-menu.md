@@ -38,7 +38,7 @@ PC につながずに、ディスクの入れ替えや設定の変更ができ�
   出さずにドットの字 (英数字は Spleen 8x16) だけで描き、ブラウン管で端が切れないよう上下と左右を空ける。メモリが足りないときもドットの字になる
 - ゲームパッド: Home (PS ボタン、Xbox のガイドボタン、Switch Pro の Home) か、Select を押しながら上で開く / 閉じる (Home のないゲームパッド向け。
   Switch Pro は - か Capture を押しながら上。Start と Select はリセットとステートの保存なので使わない)。開けるのは、ベアメタル版では Circle が配置を知っているゲームパッドか、pix68k の表にあるゲームパッド (今は HORIPAD S、PCEngine PAD、USB の DualSense。[baremetal.md](baremetal.md)) か、`pads.txt` に Home、または Select を割り当てたゲームパッド ([config-reference.md](config-reference.md#padstxt-ゲームパッドのボタンの並び))。
-  メニューの中では、十字キー (ハット、アナログスティックも) が ↑↓←→、A と上のボタン (Y、△) が Enter、B と左のボタン (X、□) が Esc、L1 / R1 が PageUp / PageDown になる (キーボードのメニューのキーに置き換えて渡す)。ソニーのゲームパッド (DualShock、DualSense など) では、○ が Enter、× が Esc になる。
+  メニューの中では、十字キー (ハット、アナログスティックも) が ↑↓←→、A と上のボタン (Y、△) が Enter、B と左のボタン (X、□) が Esc、L1 / R1 が PageUp / PageDown になる (キーボードのメニューのキーに置き換えて渡す)。ソニーのゲームパッド (DualShock、DualSense など) では、○ が Enter、× が Esc になる (ホスト版は `joy_menu_ok=cross` か `--joy-menu-ok cross` で逆にできる)。
   上下左右は押し続けると繰り返す。Select + 上は Select を先に押す (上を先に押すと、開くまでの間だけ上が X68000 に届く)。配置の分からないゲームパッドでも、キーボードで開いたメニューの中ではハット、軸、ボタン 1 / 2 で操作できる。
   ホスト版は SDL のゲームコントローラの Guide と Back で同じように動く
 - 項目:

@@ -440,8 +440,9 @@ inline void menuCdEmptyText(MenuText& msg, const char* name) { msg.add("drive is
 
 // ページの分け方 (#651)。CLASSIC は 1 ページに並べる今までの形、PAGES はよく使う項目だけを主のページに残す形
 enum MenuLayout { MENU_LAYOUT_CLASSIC, MENU_LAYOUT_PAGES };
-// 操作の案内に出すキーの名前 (最後に使った機器に合わせる)。PAD_SONY は、○ が決定で × が戻る
-enum MenuGuide { MENU_GUIDE_KEYBOARD, MENU_GUIDE_PAD, MENU_GUIDE_PAD_SONY };
+// 操作の案内に出すキーの名前 (最後に使った機器に合わせる)。PAD_SONY は、○ が決定で × が戻る。PAD_SONY_CROSS はその逆
+// (joy_menu_ok=cross)
+enum MenuGuide { MENU_GUIDE_KEYBOARD, MENU_GUIDE_PAD, MENU_GUIDE_PAD_SONY, MENU_GUIDE_PAD_SONY_CROSS };
 
 struct MenuTime {
     int year, month, day, hour, minute;
