@@ -1449,7 +1449,7 @@ private:
             "Wi-Fi", "Bluetooth", "State slot", "Save state", "Load state", "Undo last save", "Undo last load", "Reset", "Save settings", "Check for update", "Update", "Roll back", "Boot profile", "Restart", "Close",
             "Disks / SCSI", "State", "Sound", "System", "Back",
             "FPU board", "Mercury Unit", "Neptune-X", "MIDI board", "MIDI out", "MIDI device", "Sprite RAM", "Back",
-            "Joystick 1", "Joystick 2", "Cyber Stick: swap sticks", "Cyber Stick: invert Y", "Cursor keys as numpad", "PS pad OK button", "Gamepad setup", "Back",
+            "Joystick 1", "Joystick 2", "Cyber Stick: swap sticks", "Cyber Stick: invert Y", "Cursor keys as numpad", "Menu OK button", "Gamepad setup", "Back",
             "Scale", "Scale up", "Scale down", "Scanlines", "Curve", "Mask", PIX68K_ARCADE_CRT_LABEL, "CRT glow", "Bezel", "Back",
             "OPM", "ADPCM", "Mercury PCM", "YMF288", "MIDI", "CD", "Master", "Back",
             "No", "Yes, roll back and restart",
@@ -2428,7 +2428,7 @@ private:
         case I_CYBER_SWAP: return "Swap the left and right sticks";
         case I_CYBER_INVERT_Y: return "Swap up and down of the stick";
         case I_CURSOR_NUMPAD: return "Arrow keys send numpad 8/2/4/6";
-        case I_JOY_MENU_OK: return "Button to confirm in this menu";
+        case I_JOY_MENU_OK: return "Confirm button of a PS pad";
         case I_PAD_SETUP: return "Choose the gamepad buttons";
         case I_SCALE: return "How the picture fills the screen";
         case I_SCALE_UP: case I_SCALE_DOWN: return "Smoothing of the picture";

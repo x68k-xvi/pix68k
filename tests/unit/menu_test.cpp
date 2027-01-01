@@ -3842,7 +3842,7 @@ void testCursorNumpadItem() {
     CHECK_EQ(host.saved.cursorNumpad, 1);
 }
 
-// PS pad OK button (joy_menu_ok=): ホスト版だけ出す。変えるとすぐ知らせ、Save settings で保存する
+// Menu OK button (joy_menu_ok=): ホスト版だけ出す。変えるとすぐ知らせ、Save settings で保存する
 void testJoyMenuOkItem() {
     printf("joy_menu_ok item\n");
     class Host : public FakeHost {
@@ -3856,7 +3856,7 @@ void testJoyMenuOkItem() {
     m.open(running, saved);
     if (!moveTo(m, "Input")) return;
     m.key(mk::ENTER);
-    if (!moveTo(m, "PS pad OK button")) return;
+    if (!moveTo(m, "Menu OK button")) return;
     char value[Menu::LINE_BYTES];
     CHECK_EQ(strcmp(m.currentValue(value, sizeof value), "circle"), 0);
     m.key(mk::RIGHT);
