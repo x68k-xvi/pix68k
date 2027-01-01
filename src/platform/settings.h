@@ -436,7 +436,7 @@ static const SettingKey kSettingKeys[] = {
     {"hat",          SettingKey::CHOICE, PIX68K_OFF(hat),             0, 0,   nullptr, settings_detail::kHatChoices, settings_detail::kHatValues,                 true,  false},
     {"joy1",         SettingKey::CHOICE, PIX68K_OFF(joy[0]),          0, 0,   nullptr, settings_detail::kJoyChoices, settings_detail::kJoyValues,                 true,  true},
     {"joy2",         SettingKey::CHOICE, PIX68K_OFF(joy[1]),          0, 0,   nullptr, settings_detail::kJoyChoices, settings_detail::kJoyValues,                 true,  true},
-    {"joy_menu_ok",  SettingKey::CHOICE, PIX68K_OFF(joyMenuOk),       0, 0,   nullptr, settings_detail::kJoyMenuOkChoices, settings_detail::kJoyMenuOkValues,   true,  true},
+    {"joy_menu_ok",  SettingKey::CHOICE, PIX68K_OFF(joyMenuOk),       0, 0,   nullptr, settings_detail::kJoyMenuOkChoices, settings_detail::kJoyMenuOkValues,   false, true},
     {"cyber_swap",   SettingKey::ONOFF,  PIX68K_OFF(cyberSwap),       0, 1,   nullptr, nullptr, nullptr,                                                          false, true},
     {"cyber_invert_y", SettingKey::ONOFF, PIX68K_OFF(cyberInvertY),   0, 1,   nullptr, nullptr, nullptr,                                                          false, true},
     {"cyber_usb_deadzone", SettingKey::INT, PIX68K_OFF(cyberUsbDeadzone), 0, 50, nullptr, nullptr, nullptr,                                                       true,  true},

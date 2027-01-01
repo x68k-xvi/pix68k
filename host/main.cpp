@@ -1172,7 +1172,10 @@ public:
     }
 
     // 最後にメニューを操作した機器 (操作の案内に使う)
-    platform::MenuGuide guide() const { return guide_; }
+    platform::MenuGuide guide() const {
+        if (guide_ == platform::MENU_GUIDE_PAD_SONY && joyMenuOk_ && *joyMenuOk_) return platform::MENU_GUIDE_PAD_SONY_CROSS;
+        return guide_;
+    }
     // メニューかミキサーを閉じたあとに呼ぶ (ゲームコントローラの今の状態を X68000 に送り直す)
     void refresh() { updateJoysticks(); }
     // サイバースティックにしたポート (joy1= / joy2= が cyber)
@@ -1217,7 +1220,8 @@ public:
     // cursor_numpad= の値。設定メニューが書き換えたら次のキーから反映するよう、キーを送るたびに読む
     void setCursorNumpad(const bool* on) { cursorNumpadOn_ = on; }
     // joy_menu_ok=cross: ソニーのゲームパッドのメニューで、× を決定、○ を戻るにする
-    void setJoyMenuCross(bool on) { joyMenuCross_ = on; }
+    // 設定メニューが書き換えたら、次の操作から反映するよう、使うたびに読む
+    void setJoyMenuOk(const int* cross) { joyMenuOk_ = cross; }
     void setCyberUsbDeadzone(int percent) { cyberUsbDeadzone_ = percent; } // cyber_usb_deadzone=
     // ゲームコントローラの Start + Select (Back) を押したときに呼ぶもの (X68000 のリセット)
     void setPadReset(std::function<void()> onReset) { onPadReset_ = onReset; }
@@ -1623,13 +1627,12 @@ private:
         if (r.open || r.nEvents > 0) {
             // 操作の案内は、メニューを操作したパッドに合わせる
             const int from = r.from;
-            guide_ = !(pads_[from] && !cyberUsb_[from] && padSony(pads_[from])) ? platform::MENU_GUIDE_PAD
-                     : joyMenuCross_ ? platform::MENU_GUIDE_PAD_SONY_CROSS : platform::MENU_GUIDE_PAD_SONY;
+            guide_ = pads_[from] && !cyberUsb_[from] && padSony(pads_[from]) ? platform::MENU_GUIDE_PAD_SONY : platform::MENU_GUIDE_PAD;
         }
         // 1 台目でメニューを閉じたら、2 台目のキーは渡さない
         for (int e = 0; e < r.nEvents && inputToMenu(); e++) {
             uint8_t key = r.events[e];
-            if (guide_ == platform::MENU_GUIDE_PAD_SONY_CROSS && pads_[r.from]) {
+            if (guide() == platform::MENU_GUIDE_PAD_SONY_CROSS && pads_[r.from]) {
                 // SDL の B は右のボタン (○)、A は下のボタン (×)
                 key = platform::padMenuKeyCrossOk(key, padPressed(pads_[r.from], padTap_[r.from], SDL_CONTROLLER_BUTTON_B),
                                                   padPressed(pads_[r.from], padTap_[r.from], SDL_CONTROLLER_BUTTON_A));
@@ -1809,7 +1812,7 @@ private:
     platform::MenuGuide guide_ = platform::MENU_GUIDE_KEYBOARD; // 最後にメニューを操作した機器
     platform::MenuKeyRepeat padRepeat_;
     uint8_t padLastKey_ = 0; // メニューに最後に渡した、ゲームコントローラのキー
-    bool joyMenuCross_ = false; // joy_menu_ok=cross
+    const int* joyMenuOk_ = nullptr; // joy_menu_ok= (0 circle、1 cross)
     bool canCapture_ = true;
     bool captured_ = false;
     uint8_t buttons_ = 0;
@@ -2755,7 +2758,7 @@ platform::Settings runningSettings(const Options& opt) {
 bool isLiveSettingKey(const char* key) {
     static const char* const kLive[] = {"fd0",       "fd1",        "osd",      "osd_bars",   "usb_audio",  "video_scale",
                                         "video_filter", "arcade_crt_glow", "scale_up", "scale_down", "cyber_swap", "cyber_invert_y",
-                                        "cursor_numpad"};
+                                        "cursor_numpad", "joy_menu_ok"};
     for (const char* k : kLive)
         if (strcmp(k, key) == 0) return true;
     return strncmp(key, "vol_", 4) == 0;
@@ -3575,6 +3578,8 @@ public:
     }
     void osdChanged(int osd) override { opt_.osd = osd; }
     void cursorNumpadChanged(int on) override { opt_.cursorNumpad = on != 0; } // HostInput がキーを送るたびに読む
+    bool hasJoyMenuOk() const override { return true; }
+    void joyMenuOkChanged(int cross) override { opt_.joyMenuOk = cross != 0; } // HostInput が使うたびに読む
     void cyberOptionsChanged(int swap, int invertY) override { // 主ループが HostInput に渡す
         opt_.cyberSwap = swap != 0;
         opt_.cyberInvertY = invertY != 0;
@@ -4405,7 +4410,7 @@ int runMachine(Options& opt) {
     input.setCyberFlags(cyberFlagsOf(opt));
     input.setCyberUsbDeadzone(opt.cyberUsbDeadzone);
     input.setCursorNumpad(&opt.cursorNumpad);
-    input.setJoyMenuCross(opt.joyMenuOk != 0);
+    input.setJoyMenuOk(&opt.joyMenuOk);
     input.setCyberDebug(opt.cyberDebug || getenv("PIX68K_CYBER_DEBUG") != nullptr);
     input.openConnectedPads();
     input.setMousePackets([&]() { return m->mouse().packets(); });

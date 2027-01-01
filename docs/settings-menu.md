@@ -73,6 +73,7 @@ PC につながずに、ディスクの入れ替えや設定の変更ができ�
     - Cyber Stick: swap sticks: サイバースティックにしたポートで、左スティックをスティック、右スティックの上下をスロットルにする (`cyber_swap`。off なら右スティックがスティック)。すぐに反映する
     - Cyber Stick: invert Y: サイバースティックにしたポートで、スティックの上下を反転する (`cyber_invert_y`)。すぐに反映する
     - Cursor keys as numpad: キーボードのカーソルキーを、テンキーの 8 / 2 / 4 / 6 (上 / 下 / 左 / 右) として X68000 に送る (`cursor_numpad`)。すぐに反映する。メニューの中ではカーソルキーのまま動く ([keyboard.md](keyboard.md))
+    - PS pad OK button: ソニーのゲームパッドの、このメニューの決定のボタン (`joy_menu_ok`。`circle` は ○、`cross` は ×)。すぐに反映する。ホスト版だけ
     - Gamepad setup: ゲームパッドのボタンの並びを決める画面を開く (ベアメタル版だけ。下の「ゲームパッドのボタンの並びを決める」)
   - Boards (System のページ): Enter で拡張ボードのページに入る (Esc か Back で戻る)。System のページには、つなぐボードの名前を出す
     - FPU board、Mercury Unit、Neptune-X (と、Sound のページの MIDI board): 拡張ボード (`fpu_board`、`mercury`、`neptune`、`midi`) の on / off (FPU board は off、on、2)。次の起動から。どの CPU でも出す

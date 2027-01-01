@@ -209,7 +209,7 @@ SRAM を保存しない場合 (どれも警告を出す):
 
 | ページ | 項目 |
 |---|---|
-| Input | Joystick 1、Joystick 2 (`joy1`、`joy2`。`digital` か Cyber Stick)、Cyber Stick: swap sticks (`cyber_swap`)、Cyber Stick: invert Y (`cyber_invert_y`)、Cursor keys as numpad (`cursor_numpad`) |
+| Input | Joystick 1、Joystick 2 (`joy1`、`joy2`。`digital` か Cyber Stick)、Cyber Stick: swap sticks (`cyber_swap`)、Cyber Stick: invert Y (`cyber_invert_y`)、Cursor keys as numpad (`cursor_numpad`)、PS pad OK button (`joy_menu_ok`) |
 | Boards | FPU board (`fpu_board`)、Mercury Unit (`mercury`)、Neptune-X (`neptune`)、MIDI board (`midi`)、MIDI out (`midi_out`。MIDI board をつなぐときだけ)、MIDI device (`midi_usb_device`。MIDI out が USB MIDI のときだけ)、Sprite RAM (`sprite_ram`) |
 | Display | Scale (`video_scale`。off、integer、aspect、full)、Scale up (`scale_up`。nearest、linear、sharp)、Scale down (`scale_down`。nearest、linear、area)、Scanlines、Curve、Mask、Arcade CRT (`video_filter`。それぞれ on / off。Arcade CRT は選べる環境だけ) |
 | Sound mixer | OPM、ADPCM、Mercury PCM、YMF288、MIDI、CD、Master (`vol_*`。-40〜12dB、または off) |
